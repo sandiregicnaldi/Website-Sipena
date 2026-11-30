@@ -7,6 +7,7 @@ export default function PjActionAlertModal({
     proposals = [],
     reviews = [],
     navigate,
+    projectRoutePrefix = '/admin/manajemen/proyek/',
 }) {
     const totalUrgent = revisions.length + proposals.length + reviews.length;
 
@@ -42,7 +43,7 @@ export default function PjActionAlertModal({
         }
         onClose();
         if (navigate) {
-            navigate(`/admin/manajemen/proyek/${projectId}`);
+            navigate(`${projectRoutePrefix}${projectId}`);
         }
     };
 
@@ -207,13 +208,19 @@ export default function PjActionAlertModal({
                                                 <div className="text-[11px] text-slate-500 font-mono">
                                                     {stage?.deadline ? `Target: ${formatDate(stage.deadline)}` : 'Segera selesaikan'}
                                                 </div>
-                                                <button
-                                                    onClick={() => handleNavigate(item.id)}
+                                                <a
+                                                    href={`${projectRoutePrefix}${item.id}`}
+                                                    onClick={(e) => {
+                                                        if (!e.ctrlKey && !e.metaKey && e.button === 0) {
+                                                            e.preventDefault();
+                                                            handleNavigate(item.id);
+                                                        }
+                                                    }}
                                                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#1c51a1] text-white hover:bg-[#163d7a] transition-all shadow-xs"
                                                 >
                                                     <span>Buka & Perbaiki</span>
                                                     <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
-                                                </button>
+                                                </a>
                                             </div>
                                         </div>
                                     );
@@ -272,13 +279,19 @@ export default function PjActionAlertModal({
                                                 <span className="text-[11px] text-slate-500 font-medium">
                                                     Kategori: <strong className="text-slate-700">Terbitan</strong>
                                                 </span>
-                                                <button
-                                                    onClick={() => handleNavigate(item.id)}
+                                                <a
+                                                    href={`${projectRoutePrefix}${item.id}`}
+                                                    onClick={(e) => {
+                                                        if (!e.ctrlKey && !e.metaKey && e.button === 0) {
+                                                            e.preventDefault();
+                                                            handleNavigate(item.id);
+                                                        }
+                                                    }}
                                                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#1c51a1] text-white hover:bg-[#163d7a] transition-all shadow-xs"
                                                 >
                                                     <span>Tinjau Usulan</span>
                                                     <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
-                                                </button>
+                                                </a>
                                             </div>
                                         </div>
                                     );
@@ -336,13 +349,19 @@ export default function PjActionAlertModal({
                                                 <span className="text-[11px] text-slate-500">
                                                     Periksa hasil pengerjaan sebelum disetujui.
                                                 </span>
-                                                <button
-                                                    onClick={() => handleNavigate(item.id)}
+                                                <a
+                                                    href={`${projectRoutePrefix}${item.id}`}
+                                                    onClick={(e) => {
+                                                        if (!e.ctrlKey && !e.metaKey && e.button === 0) {
+                                                            e.preventDefault();
+                                                            handleNavigate(item.id);
+                                                        }
+                                                    }}
                                                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#1c51a1] text-white hover:bg-[#163d7a] transition-all shadow-xs"
                                                 >
                                                     <span>Periksa Naskah</span>
                                                     <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
-                                                </button>
+                                                </a>
                                             </div>
                                         </div>
                                     );

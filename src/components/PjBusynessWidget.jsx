@@ -183,10 +183,18 @@ function PjDetailModal({ pj, lvl, onClose, navigate }) {
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                                 {activeStages.map(stage => {
                                     const st = STATUS_LABEL[stage.status] || { label: stage.status, color: '#475569', bg: '#f1f5f9', border: '#cbd5e1', dot: '#94a3b8' }
+                                    const projectUrl = `/admin/manajemen/proyek/${stage.projectId}`
                                     return (
-                                        <div
+                                        <a
                                             key={stage.id}
-                                            onClick={() => { navigate(`/admin/manajemen/proyek/${stage.projectId}`); onClose() }}
+                                            href={projectUrl}
+                                            onClick={(e) => {
+                                                if (!e.ctrlKey && !e.metaKey && e.button === 0) {
+                                                    e.preventDefault()
+                                                    navigate(projectUrl)
+                                                    onClose()
+                                                }
+                                            }}
                                             style={{
                                                 padding: '12px 14px',
                                                 borderRadius: '12px',
@@ -196,6 +204,8 @@ function PjDetailModal({ pj, lvl, onClose, navigate }) {
                                                 transition: 'all 0.15s ease',
                                                 display: 'flex', alignItems: 'center', gap: '12px',
                                                 boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
+                                                textDecoration: 'none',
+                                                color: 'inherit',
                                             }}
                                             onMouseEnter={e => {
                                                 e.currentTarget.style.borderColor = '#1c51a1'
@@ -244,7 +254,7 @@ function PjDetailModal({ pj, lvl, onClose, navigate }) {
                                                 <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: st.dot }} />
                                                 {st.label}
                                             </span>
-                                        </div>
+                                        </a>
                                     )
                                 })}
                             </div>
