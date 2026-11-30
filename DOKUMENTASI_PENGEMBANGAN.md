@@ -2742,3 +2742,68 @@ Dalam pengembangan berkelanjutan alur kerja redaksi pada `dasbor-penerbitan2`, t
 3. **Penyelarasan Git & Repository:**
    - Seluruh aset berat (`public/covers/`, `public/file pdf buku/`, `public/foto penulis/`, serta file dump `*.sql`) terlindungi oleh `.gitignore` sehingga repository tetap ramping dan aman untuk operasi push/pull.
 
+---
+
+## BAB 51: Harmonisasi Warna Dominan Biru Gelap (Kartu KPI & Status Kesibukan Tim) dan Sistem Pop-up Pemberitahuan Khusus Penanggung Jawab (PJ)
+
+### A. Latar Belakang & Identifikasi Kebutuhan
+1. **Harmonisasi Estetika Visual (Single Dominant Palette):**
+   - Sebelumnya, kartu ringkasan KPI proyek (`Dashboard.jsx`) dan widget status kesibukan tim (`PjBusynessWidget.jsx`) menampilkan terlalu banyak variasi warna (pelangi/merah/kuning/oranye/hijau/pink/ungu). Hal ini menimbulkan kesan visual yang kurang formal dan tidak selaras dengan standar profesional lembaga Perpusnas Press.
+   - Pengguna meminta agar kartu-kartu tersebut diseragamkan menggunakan satu warna dominan resmi pada sistem, yaitu **Biru Gelap (*Dark Blue / Navy Perpusnas `#1c51a1` / `#163d7a` / `#0f2b5c`)*.
+2. **Peningkatan Kesadaran Tindakan Mendesak untuk PJ (*PJ Awareness Notification*):**
+   - Dalam alur kerja penerbitan, sering kali Penanggung Jawab (PJ) kurang menyadari adanya tahapan-tahapan yang membutuhkan tindakan cepat:
+     - **Perlu Direvisi (`revisionForUser`)**: Tahapan yang dikembalikan oleh admin/reviewer dengan catatan perbaikan yang menghambat laju produksi bila tidak segera diperbaiki oleh PJ.
+     - **Usulan Tata Letak (`pendingProposals`)**: Usulan desain dan tata letak yang menunggu persetujuan (*approval*) dari PJ Penyuntingan (Editor).
+     - **Menunggu Review (`reviewPending`)**: Naskah atau tahapan yang diajukan dan menunggu verifikasi/review.
+   - Diperlukan mekanisme notifikasi pop-up cerdas agar PJ langsung *aware* dan dapat segera mengeksekusi tugas-tugas prioritas tersebut saat membuka dasbor.
+
+---
+
+### B. Rincian Implementasi & Perubahan Berkas
+
+1. **Komponen Pop-up Peringatan Khusus PJ (`src/components/PjActionAlertModal.jsx`):**
+   - Dibuat komponen modal khusus dengan tema dominan Biru Gelap (`#1c51a1`) dan aksen emas/amber untuk penanda tindakan penting.
+   - **Tab Kategori Interaktif:**
+     - `🔴 Perlu Revisi (N)`: Menampilkan daftar proyek yang memerlukan revisi, badge tahapan, catatan perbaikan detail dari admin/reviewer, batas waktu pengerjaan, dan tombol aksi langsung *"Buka & Perbaiki"*.
+     - `🟣 Usulan Tata Letak (N)`: Menampilkan proyek terbitan yang usulan tata letaknya menunggu konfirmasi PJ Penyuntingan, info instruksi, dan tombol *"Tinjau Usulan"*.
+     - `🟡 Menunggu Review (N)`: Menampilkan tahapan yang diajukan untuk review, nama personil yang mengerjakan, tanggal pengajuan, dan tombol *"Periksa Naskah"*.
+   - **Akses Navigasi Langsung:** Setiap kartu item langsung mengarahkan pengguna ke halaman kerja detail proyek (`/admin/manajemen/proyek/:id`).
+   - **Manajemen Sesi Cerdas:** Disediakan opsi centang *"Jangan ingatkan lagi otomatis selama sesi ini"*, yang menyimpan preferensi pada `sessionStorage` (`sipena_pj_awareness_dismissed`) agar modal tidak mengganggu aktivitas pengguna jika sudah pernah ditutup dalam sesi browser yang sama.
+
+2. **Pembaruan Dasbor Manajemen Penerbitan (`src/pages/admin/manajemen/Dashboard.jsx`):**
+   - **Harmonisasi Warna 5 Kartu KPI:**
+     - Kelima kartu ringkasan (`active`, `review`, `revision`, `overdue`, `proposal`) kini diseragamkan dengan garis batas kiri dominan biru gelap: `borderLeft: '4px solid #1c51a1'`.
+     - Latar belakang dan teks ikon diseragamkan ke palet resmi Perpusnas: `bg-[#eef4fc] text-[#1c51a1] border border-[#dce8f8]`.
+     - Tag indikator diseragamkan dengan teks mono rapi `text-[#1c51a1]`.
+     - Kartu yang aktif dipilih diberi cincin aksen biru gelap `ring-2 ring-[#1c51a1]`.
+   - **Banner Peringatan PJ Interaktif:**
+     - Jika ada tugas mendesak (`urgentCount > 0`), dasbor menampilkan banner biru gelap elegan di atas kartu KPI: *"Perhatian PJ: Ada N Tugas Mendesak yang Memerlukan Tindakan Anda"*, lengkap dengan ringkasan jumlah tugas per kategori dan tombol *"Buka Notifikasi Tindakan"*.
+   - **Indikator "Perlu Aksi":**
+     - Pada kartu *Menunggu Review*, *Perlu Direvisi*, dan *Usulan Tata Letak*, jika memiliki tugas aktif, ditampilkan badge berkedip halus (*pulse*) *"Perlu Aksi"* yang menarik perhatian PJ.
+     - Mengklik kartu tersebut otomatis memunculkan modal peringatan tindakan PJ (`PjActionAlertModal`).
+   - **Pemicu Otomatis (*Auto-prompt on Mount*):**
+     - Menggunakan `useEffect` untuk memeriksa `urgentCount > 0` dan flag `sessionStorage`. Jika PJ memiliki tugas mendesak yang belum di-dismiss pada sesi berjalan, pop-up langsung muncul saat pertama kali masuk ke dasbor.
+
+3. **Harmonisasi Widget Status Kesibukan Tim (`src/components/PjBusynessWidget.jsx`):**
+   - Menghapus border pelangi (hijau, biru muda, kuning, oranye, pink, merah, maroon).
+   - Menyeragamkan seluruh kartu personil tim dengan garis batas kiri dominan biru gelap: `borderLeft: '4px solid #1c51a1'`.
+   - Menyeragamkan badge status kesibukan (`LEVELS`) dari warna-warni mencolok menjadi spektrum monokromatik biru gelap yang elegan dan profesional:
+     - *Nyantai* (0 tugas): Soft Slate Blue (`#f1f5f9`, teks `#334155`).
+     - *Mode Hemat Energi* (1 tugas): Subtle Sky/Navy (`#eef4fc`, teks `#1c51a1`).
+     - *Sibuk* (2 tugas): Medium Soft Navy (`#e0edfd`, teks `#163d7a`).
+     - *Sibuk Banget* (3 tugas): Solid Navy Light (`#d2e5fc`, teks `#144287`).
+     - *Vertigo* (4 tugas): Rich Royal Blue (`#bfdafb`, teks `#0d2853`).
+     - *Asam lambung mulai naik* (5 tugas): Deep Indigo Navy (`#abcffa`, teks `#091d3d`).
+     - *Bentar lagi tipes* (6+ tugas): Dark Navy Accent (`#1c51a1`, teks `#ffffff`).
+   - Menyeragamkan aksen border judul dan badge total personil di widget dan modal detail (`PjDetailModal`) ke `#1c51a1` dan `#eef4fc`.
+
+---
+
+### C. Hasil Pengujian & Verifikasi
+1. **Verifikasi Build Produksi:**
+   - Eksekusi `npm run build` berhasil 100% tanpa galat (`vite v8.1.4`, 2803 modul terkompilasi, *0 errors*).
+2. **Kesesuaian Desain:**
+   - Dasbor manajemen kini memiliki identitas visual yang seragam, bersih, dan konsisten dengan warna dominan biru gelap Perpusnas.
+   - PJ langsung terfasilitasi dengan pengingat proaktif mengenai tahapan revisi, usulan tata letak, dan review, sehingga alur produksi buku tidak lagi terhenti akibat ketidaktahuan personil.
+
+

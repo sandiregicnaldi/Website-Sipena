@@ -50,6 +50,10 @@ Dokumentasi lengkap dan kronologi pengembangan sistem SiPena serta integrasi Man
 26. **Bab 45**: Pembersihan Menyeluruh Seluruh Data Dummy Dokumen, Naskah, Sesi, dan Injeksi Statistik Angka Pembaca Fiktif di Basis Data PostgreSQL, Verifikasi Integritas Data Riil SiPena (1.527 Buku, 1.442 Penulis, 1.276 Unduhan, 25.450 Pembaca Riil), serta Penyelarasan Dasbor Admin & Laporan Terpadu.
 27. **Bab 46**: Penyeragaman Kerapian Kartu Buku: Multi-line Clamping Maksimal 2 Baris Nama Penulis, Tinggi Kartu Rata Sempurna 100%, serta Fitur Modal Interaktif Daftar Lengkap Penulis ("Selengkapnya" / `BookAuthorsModal.jsx`).
 28. **Bab 47**: Rekayasa Ulang Algoritma Rekomendasi "Buku Terkait" Multi-Kriteria: Penulis Sama (Exact & Partial Word Match), Kemiripan Judul / Multi-Jilid via Ekstensi PostgreSQL `pg_trgm` & Indeks GIN, serta Kesesuaian Kategori Buku.
+29. **Bab 48**: Sinkronisasi Akun Dummy Pengguna & Pegawai di Seluruh Dasbor SiPena dan Manajemen.
+30. **Bab 49**: Audit dan Pemurnian Relasi Karya Penulis (Pencegahan False Positive Nama Sebagian via Regex Word Boundary).
+31. **Bab 50**: Penyelarasan Paritas Fitur Manajemen: Kolaborator Tanpa Batas, Pembagian Poin Rata (*Equal Division*), Wewenang Pengelolaan oleh PJ Utama, dan Pengurutan Antrean Review berbasis FIFO Submission Time.
+32. **Bab 51**: Harmonisasi Warna Dominan Biru Gelap (Kartu KPI & Status Kesibukan Tim) dan Sistem Pop-up Pemberitahuan Khusus Penanggung Jawab (PJ) (`PjActionAlertModal.jsx`).
 
 ---
 *Silakan buka [DOKUMENTASI_PENGEMBANGAN.md](./DOKUMENTASI_PENGEMBANGAN.md) untuk detail teknis, tabel skema, dan panduan pengujian alur kerja.*

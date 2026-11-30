@@ -5,6 +5,7 @@ import { STATUS_LABELS } from '../../../data/categories'
 import { api } from '../../../services/api'
 import PjBusynessWidget from '../../../components/PjBusynessWidget'
 import PopupModal from '../../../components/PopupModal'
+import PjActionAlertModal from '../../../components/PjActionAlertModal'
 
 const NOTIF_COLOR = {
     approved: 'bg-[#1c51a1] ring-[#eef4fc]',
@@ -49,6 +50,7 @@ export default function Dashboard() {
     const [globalRankings, setGlobalRankings] = useState([])
     const [rankingsLoading, setRankingsLoading] = useState(true)
     const [selectedRankDetail, setSelectedRankDetail] = useState(null)
+    const [showPjAlertModal, setShowPjAlertModal] = useState(false)
 
     const now = new Date()
     // null = Semua Bulan; angka 0-11 = bulan spesifik (0-indexed)
@@ -196,7 +198,18 @@ export default function Dashboard() {
         return []
     })
 
-    // Skill mapping mirroring backend's getRequiredSkills
+    // Hitung jumlah tugas mendesak untuk PJ (Revisi, Usulan Tata Letak, Menunggu Review)
+    const urgentCount = revisionForUser.length + pendingProposals.length + (isAdmin || isReviewer ? reviewPending.length : 0)
+
+    // Auto-buka pop-up peringatan jika PJ memiliki tugas mendesak dan belum di-dismiss pada sesi browser ini
+    useEffect(() => {
+        if (urgentCount > 0) {
+            const alreadyDismissed = sessionStorage.getItem('sipena_pj_awareness_dismissed') === 'true'
+            if (!alreadyDismissed) {
+                setShowPjAlertModal(true)
+            }
+        }
+    }, [urgentCount])
     const STAGE_SKILL_MAP = {
         "Kelengkapan Naskah": ["administrasi"],
         "Pembuatan Surat Penerimaan Terbitan": ["administrasi"],
@@ -291,27 +304,30 @@ export default function Dashboard() {
         {
             key: 'active', label: 'Proyek Aktif', list: activeProjects,
             icon: 'folder_open', iconBg: 'bg-[#eef4fc]', iconText: 'text-[#1c51a1]',
-            tag: 'AKTIF', tagText: 'text-[#5585c4]', ring: 'hover:ring-[#b8d0ef]',
+            tag: 'AKTIF', tagText: 'text-[#1c51a1]', ring: 'hover:ring-[#b8d0ef]',
         },
         {
             key: 'review', label: 'Menunggu Review', list: reviewPending,
-            icon: 'schedule', iconBg: 'bg-amber-50', iconText: 'text-amber-600',
-            tag: 'PENDING', tagText: 'text-amber-400', ring: 'hover:ring-amber-200',
+            icon: 'schedule', iconBg: 'bg-[#eef4fc]', iconText: 'text-[#1c51a1]',
+            tag: 'PENDING', tagText: 'text-[#1c51a1]', ring: 'hover:ring-[#b8d0ef]',
+            isActionable: true,
         },
         {
             key: 'revision', label: 'Perlu Direvisi', list: revisionForUser,
-            icon: 'rate_review', iconBg: 'bg-rose-50', iconText: 'text-rose-600',
-            tag: 'REVISI', tagText: 'text-rose-400', ring: 'hover:ring-rose-200',
+            icon: 'rate_review', iconBg: 'bg-[#eef4fc]', iconText: 'text-[#1c51a1]',
+            tag: 'REVISI', tagText: 'text-[#1c51a1]', ring: 'hover:ring-[#b8d0ef]',
+            isActionable: true,
         },
         {
             key: 'overdue', label: 'Terlambat', list: overdueProjects,
-            icon: 'warning', iconBg: 'bg-[#fffaeb]', iconText: 'text-amber-600',
-            tag: 'DELAYED', tagText: 'text-amber-400', ring: 'hover:ring-amber-200',
+            icon: 'warning', iconBg: 'bg-[#eef4fc]', iconText: 'text-[#1c51a1]',
+            tag: 'DELAYED', tagText: 'text-[#1c51a1]', ring: 'hover:ring-[#b8d0ef]',
         },
         {
             key: 'proposal', label: 'Usulan Tata Letak', list: pendingProposals,
-            icon: 'notifications_active', iconBg: 'bg-[#f4ebff]', iconText: 'text-[#7e22ce]',
-            tag: 'USULAN', tagText: 'text-[#a855f7]', ring: 'hover:ring-[#d8b4fe]',
+            icon: 'dashboard_customize', iconBg: 'bg-[#eef4fc]', iconText: 'text-[#1c51a1]',
+            tag: 'USULAN', tagText: 'text-[#1c51a1]', ring: 'hover:ring-[#b8d0ef]',
+            isActionable: true,
         },
     ]
 
@@ -340,33 +356,81 @@ export default function Dashboard() {
     return (
         <>
         <div className="p-6 space-y-6 bg-[#f8fafc] min-h-screen">
+            {/* Banner Peringatan Tindakan Khusus PJ */}
+            {urgentCount > 0 && (
+                <div 
+                    onClick={() => setShowPjAlertModal(true)}
+                    className="bg-gradient-to-r from-[#1c51a1] via-[#163d7a] to-[#0f2b5c] text-white p-4 px-5 rounded-xl shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer hover:shadow-lg transition-all border border-blue-900/30"
+                >
+                    <div className="flex items-center gap-3.5">
+                        <div className="w-10 h-10 rounded-xl bg-white/15 backdrop-blur-md border border-white/20 flex items-center justify-center flex-shrink-0 shadow-inner">
+                            <span className="material-symbols-outlined text-amber-300 text-[22px]">notifications_active</span>
+                        </div>
+                        <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <p className="font-extrabold text-sm sm:text-base text-white tracking-tight">
+                                    Perhatian PJ: Ada {urgentCount} Tugas Mendesak yang Memerlukan Tindakan Anda
+                                </p>
+                                <span className="bg-amber-400 text-slate-900 font-extrabold text-[10px] px-2 py-0.5 rounded-full uppercase tracking-wider">
+                                    Perlu Aksi
+                                </span>
+                            </div>
+                            <p className="text-xs text-blue-100/90 mt-0.5">
+                                {[
+                                    revisionForUser.length > 0 && `${revisionForUser.length} Perlu Revisi`,
+                                    pendingProposals.length > 0 && `${pendingProposals.length} Usulan Tata Letak`,
+                                    (isAdmin || isReviewer ? reviewPending.length : 0) > 0 && `${reviewPending.length} Menunggu Review`
+                                ].filter(Boolean).join(' • ')}
+                            </p>
+                        </div>
+                    </div>
+                    <div className="flex items-center gap-2 self-end sm:self-center">
+                        <button 
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); setShowPjAlertModal(true); }}
+                            className="px-4 py-2 bg-white text-[#1c51a1] hover:bg-blue-50 font-extrabold text-xs rounded-lg shadow-sm flex items-center gap-1.5 transition-all whitespace-nowrap"
+                        >
+                            <span>Buka Notifikasi Tindakan</span>
+                            <span className="material-symbols-outlined text-[15px]">arrow_forward</span>
+                        </button>
+                    </div>
+                </div>
+            )}
+
             {/* KPI Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
                 {statConfigs.map(stat => (
                     <div
                         key={stat.key}
-                        className={`bg-white p-5 rounded-xl flex flex-col gap-4 cursor-pointer transition-all ${expandedStat === stat.key ? 'ring-1 ring-[#5585c4]' : 'hover:shadow-lg hover:-translate-y-0.5'}`}
+                        className={`bg-white p-5 rounded-xl flex flex-col gap-4 cursor-pointer transition-all ${expandedStat === stat.key ? 'ring-2 ring-[#1c51a1]' : 'hover:shadow-lg hover:-translate-y-0.5'}`}
                         style={{ 
                             boxShadow: '0 1px 4px rgba(0,0,0,0.07), 0 4px 16px rgba(0,0,0,0.04)',
-                            borderLeft: `4px solid ${
-                                stat.key === 'active' ? '#3b82f6' :
-                                stat.key === 'review' ? '#f59e0b' :
-                                stat.key === 'revision' ? '#ef4444' :
-                                stat.key === 'overdue' ? '#f97316' :
-                                stat.key === 'proposal' ? '#8b5cf6' : '#e2e8f0'
-                            }`
+                            borderLeft: '4px solid #1c51a1'
                         }}
-                        onClick={() => setExpandedStat(prev => prev === stat.key ? null : stat.key)}
+                        onClick={() => {
+                            if (stat.isActionable && stat.list.length > 0) {
+                                setShowPjAlertModal(true);
+                            }
+                            setExpandedStat(prev => prev === stat.key ? null : stat.key);
+                        }}
                     >
                         <div className="flex justify-between items-start">
-                            <div className={`p-2.5 rounded-lg ${stat.iconBg} ${stat.iconText}`}>
+                            <div className={`p-2.5 rounded-lg ${stat.iconBg} ${stat.iconText} border border-[#dce8f8]`}>
                                 <span className="material-symbols-outlined text-[20px]">{stat.icon}</span>
                             </div>
-                            <span className={`text-[10px] font-bold font-mono uppercase tracking-wider ${stat.tagText}`}>{stat.tag}</span>
+                            <div className="flex items-center gap-1.5">
+                                {stat.isActionable && stat.list.length > 0 && (
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                                        Perlu Aksi
+                                    </span>
+                                )}
+                                <span className={`text-[10px] font-bold font-mono uppercase tracking-wider ${stat.tagText}`}>{stat.tag}</span>
+                            </div>
                         </div>
                         <div>
                             <p className="text-4xl font-black text-slate-900">{String(stat.list.length).padStart(2, '0')}</p>
-                            <p className="text-xs font-medium text-slate-500 mt-1">{stat.label}</p>
+                            <p className="text-xs font-semibold text-slate-600 mt-1">{stat.label}</p>
                         </div>
                     </div>
                 ))}
@@ -930,6 +994,16 @@ export default function Dashboard() {
                     </div>
                 </div>
             )}
+
+            <PjActionAlertModal
+                isOpen={showPjAlertModal}
+                onClose={() => setShowPjAlertModal(false)}
+                revisions={revisionForUser}
+                proposals={pendingProposals}
+                reviews={reviewPending}
+                currentUser={currentUser}
+                navigate={navigate}
+            />
 
             <PopupModal
                 isOpen={!!popupMessage}

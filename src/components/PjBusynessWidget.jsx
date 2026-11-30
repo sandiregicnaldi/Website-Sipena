@@ -4,13 +4,13 @@ import { useApp } from '../context/AppContext'
 import { api } from '../services/api'
 
 const LEVELS = [
-    { name: 'Nyantai',                 emoji: '😴', color: '#16a34a', bg: '#f0fdf4', border: '#22c55e', badge: '#dcfce7', txt: '#14532d', anim: 'bob' },
-    { name: 'Mode Hemat Energi',       emoji: '🧘', color: '#2563eb', bg: '#eff6ff', border: '#3b82f6', badge: '#dbeafe', txt: '#1e3a8a', anim: 'breathe' },
-    { name: 'Sibuk',                   emoji: '💼', color: '#d97706', bg: '#fffbeb', border: '#f59e0b', badge: '#fef3c7', txt: '#78350f', anim: 'wiggle' },
-    { name: 'Sibuk Banget',            emoji: '🏃', color: '#ea580c', bg: '#fff7ed', border: '#f97316', badge: '#ffedd5', txt: '#7c2d12', anim: 'run' },
-    { name: 'Vertigo',                 emoji: '😵‍💫', color: '#db2777', bg: '#fdf2f8', border: '#ec4899', badge: '#fce7f3', txt: '#831843', anim: 'spin' },
-    { name: 'Asam lambung mulai naik', emoji: '🤢', color: '#dc2626', bg: '#fef2f2', border: '#ef4444', badge: '#fee2e2', txt: '#7f1d1d', anim: 'shake' },
-    { name: 'Bentar lagi tipes',       emoji: '🤒', color: '#9f1239', bg: '#fff1f2', border: '#e11d48', badge: '#ffe4e6', txt: '#4c0519', anim: 'collapse' },
+    { name: 'Nyantai',                 emoji: '😴', color: '#475569', bg: '#f8fafc', border: '#1c51a1', badge: '#f1f5f9', txt: '#334155', anim: 'bob' },
+    { name: 'Mode Hemat Energi',       emoji: '🧘', color: '#1c51a1', bg: '#f0f5fc', border: '#1c51a1', badge: '#eef4fc', txt: '#1c51a1', anim: 'breathe' },
+    { name: 'Sibuk',                   emoji: '💼', color: '#1c51a1', bg: '#e0edfd', border: '#1c51a1', badge: '#e0edfd', txt: '#163d7a', anim: 'wiggle' },
+    { name: 'Sibuk Banget',            emoji: '🏃', color: '#163d7a', bg: '#d2e5fc', border: '#1c51a1', badge: '#d2e5fc', txt: '#144287', anim: 'run' },
+    { name: 'Vertigo',                 emoji: '😵‍💫', color: '#144287', bg: '#bfdafb', border: '#1c51a1', badge: '#bfdafb', txt: '#0d2853', anim: 'spin' },
+    { name: 'Asam lambung mulai naik', emoji: '🤢', color: '#0d2853', bg: '#abcffa', border: '#1c51a1', badge: '#abcffa', txt: '#091d3d', anim: 'shake' },
+    { name: 'Bentar lagi tipes',       emoji: '🤒', color: '#ffffff', bg: '#1c51a1', border: '#1c51a1', badge: '#1c51a1', txt: '#ffffff', anim: 'collapse' },
 ]
 
 function getLevel(n) {
@@ -170,12 +170,12 @@ function PjDetailModal({ pj, lvl, onClose, navigate }) {
                     ) : (
                         <>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                                <div style={{ borderLeft: '3px solid #3b82f6', paddingLeft: '10px' }}>
+                                <div style={{ borderLeft: '3px solid #1c51a1', paddingLeft: '10px' }}>
                                     <h4 style={{ fontSize: '12px', fontWeight: 800, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.05em', margin: 0 }}>
                                         Daftar Tahapan Aktif
                                     </h4>
                                 </div>
-                                <span style={{ background: '#eff6ff', color: '#1d4ed8', fontSize: '11px', fontWeight: 700, padding: '2px 10px', borderRadius: '12px', border: '1px solid #bfdbfe' }}>
+                                <span style={{ background: '#eef4fc', color: '#1c51a1', fontSize: '11px', fontWeight: 700, padding: '2px 10px', borderRadius: '12px', border: '1px solid #dce8f8' }}>
                                     {activeStages.length} Tahapan
                                 </span>
                             </div>
@@ -198,8 +198,8 @@ function PjDetailModal({ pj, lvl, onClose, navigate }) {
                                                 boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
                                             }}
                                             onMouseEnter={e => {
-                                                e.currentTarget.style.borderColor = '#3b82f6'
-                                                e.currentTarget.style.boxShadow = '0 4px 12px rgba(59, 130, 246, 0.1)'
+                                                e.currentTarget.style.borderColor = '#1c51a1'
+                                                e.currentTarget.style.boxShadow = '0 4px 12px rgba(28, 81, 161, 0.1)'
                                                 e.currentTarget.style.transform = 'translateY(-1px)'
                                             }}
                                             onMouseLeave={e => {
@@ -212,11 +212,11 @@ function PjDetailModal({ pj, lvl, onClose, navigate }) {
                                             <div style={{
                                                 width: '36px', height: '36px',
                                                 borderRadius: '10px',
-                                                background: '#eff6ff',
-                                                color: '#2563eb',
+                                                background: '#eef4fc',
+                                                color: '#1c51a1',
                                                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                                                 flexShrink: 0,
-                                                border: '1px solid #dbeafe',
+                                                border: '1px solid #dce8f8',
                                             }}>
                                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                                                     <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2z" />
@@ -325,11 +325,11 @@ export default function PjBusynessWidget() {
             <style>{ANIM_STYLES}</style>
             <section style={{ background: 'white', borderRadius: '0.75rem', padding: '1.25rem 1.5rem', boxShadow: '0 1px 3px rgba(0,0,0,0.06)', border: '1px solid rgba(226,232,240,0.6)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-                  <div style={{ borderLeft: '3px solid #3b82f6', paddingLeft: '12px' }}>
+                  <div style={{ borderLeft: '3px solid #1c51a1', paddingLeft: '12px' }}>
                     <h2 style={{ fontWeight: 800, fontSize: '15px', color: '#0f172a', margin: 0 }}>Status Kesibukan Tim</h2>
                     <p style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>Klik kartu untuk melihat detail tahapan aktif</p>
                   </div>
-                  <span style={{ background: '#eff6ff', color: '#1d4ed8', borderRadius: '20px', padding: '3px 12px', fontSize: '11px', fontWeight: 700 }}>
+                  <span style={{ background: '#eef4fc', color: '#1c51a1', borderRadius: '20px', padding: '3px 12px', fontSize: '11px', fontWeight: 700, border: '1px solid #dce8f8' }}>
                     {pjWorkload.length} Personil
                   </span>
                 </div>
