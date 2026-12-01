@@ -59,24 +59,27 @@ export default function PjActionAlertModal({
                 onClick={(e) => e.stopPropagation()}
             >
                 {/* Header dengan Dominan Biru Gelap */}
-                <div className="bg-[#1c51a1] text-white px-6 py-5 flex items-start justify-between relative overflow-hidden">
+                <div 
+                    className="bg-[#1c51a1] text-white px-6 py-5 flex items-center justify-between relative shrink-0"
+                    style={{ flexShrink: 0 }}
+                >
                     <div className="absolute -right-8 -top-8 w-32 h-32 bg-white/10 rounded-full blur-2xl pointer-events-none" />
-                    <div className="flex items-center gap-3.5 z-10">
+                    <div className="flex items-center gap-3.5 z-10 flex-1 min-w-0 pr-2">
                         <div className="w-11 h-11 rounded-xl bg-white/15 backdrop-blur-md border border-white/20 flex items-center justify-center flex-shrink-0 shadow-inner">
                             <span className="material-symbols-outlined text-[24px] text-amber-300">
                                 notifications_active
                             </span>
                         </div>
-                        <div>
-                            <div className="flex items-center gap-2">
-                                <h3 className="text-base sm:text-lg font-black tracking-tight text-white">
+                        <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <h3 className="text-base sm:text-lg font-black tracking-tight text-white leading-tight">
                                     Pemberitahuan Tugas Penting PJ
                                 </h3>
-                                <span className="bg-amber-400 text-slate-900 font-extrabold text-[10px] px-2 py-0.5 rounded-full uppercase tracking-wider shadow-xs">
+                                <span className="bg-amber-400 text-slate-900 font-extrabold text-[10px] px-2 py-0.5 rounded-full uppercase tracking-wider shadow-xs shrink-0">
                                     {totalUrgent} Perlu Aksi
                                 </span>
                             </div>
-                            <p className="text-xs text-blue-100/90 mt-1">
+                            <p className="text-xs text-blue-100/90 mt-1 leading-relaxed">
                                 Terdapat tahapan proyek yang membutuhkan perhatian, revisi, atau tinjauan Anda segera.
                             </p>
                         </div>
@@ -91,7 +94,10 @@ export default function PjActionAlertModal({
                 </div>
 
                 {/* Tabs Kategori */}
-                <div className="flex border-b border-slate-100 bg-slate-50/80 px-6 pt-3 gap-2 overflow-x-auto">
+                <div 
+                    className="flex border-b border-slate-100 bg-slate-50/80 px-6 pt-3 gap-2 overflow-x-auto shrink-0"
+                    style={{ flexShrink: 0 }}
+                >
                     <button
                         onClick={() => setActiveTab('revisions')}
                         className={`flex items-center gap-2 px-4 py-2.5 font-bold text-xs rounded-t-xl transition-all border-b-2 whitespace-nowrap ${
@@ -151,7 +157,10 @@ export default function PjActionAlertModal({
                 </div>
 
                 {/* Body Content */}
-                <div className="p-6 overflow-y-auto flex-1 space-y-3 bg-[#fafafa]">
+                <div 
+                    className="p-6 overflow-y-auto flex-1 min-h-0 space-y-3 bg-[#fafafa]"
+                    style={{ minHeight: 0 }}
+                >
                     {/* TAB: PERLU REVISI */}
                     {activeTab === 'revisions' && (
                         revisions.length === 0 ? (
@@ -372,7 +381,10 @@ export default function PjActionAlertModal({
                 </div>
 
                 {/* Footer */}
-                <div className="p-4 bg-white border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
+                <div 
+                    className="p-4 bg-white border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0"
+                    style={{ flexShrink: 0 }}
+                >
                     <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-600 hover:text-slate-900">
                         <input
                             type="checkbox"

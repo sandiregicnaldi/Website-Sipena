@@ -599,40 +599,7 @@ export const StageController = {
                 return res.status(400).json({ error: "Format deadline tidak valid" });
             }
 
-            // Validasi urutan deadline berdasarkan stage order
-            const allProjectStages = await db.select().from(stages).where(eq(stages.projectId, stage.projectId));
-            
-            // Cek tahapan sebelumnya (order < stage.order)
-            const previousStages = allProjectStages.filter(s => s.order < stage.order && s.deadline);
-            if (previousStages.length > 0) {
-                const maxPrevDeadline = new Date(Math.max(...previousStages.map(s => s.deadline!.getTime())));
-                
-                const dDate = new Date(deadlineDate);
-                dDate.setHours(0, 0, 0, 0);
-                const prevDDate = new Date(maxPrevDeadline);
-                prevDDate.setHours(0, 0, 0, 0);
-                
-                if (dDate < prevDDate) {
-                    return res.status(400).json({ error: `Tanggal target tidak boleh lebih awal dari tahapan sebelumnya. Batas minimal: ${maxPrevDeadline.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}` });
-                }
-            }
-
-            // Cek tahapan setelahnya (order > stage.order)
-            const nextStages = allProjectStages.filter(s => s.order > stage.order && s.deadline);
-            if (nextStages.length > 0) {
-                const minNextDeadline = new Date(Math.min(...nextStages.map(s => s.deadline!.getTime())));
-                
-                const dDate = new Date(deadlineDate);
-                dDate.setHours(0, 0, 0, 0);
-                const nextDDate = new Date(minNextDeadline);
-                nextDDate.setHours(0, 0, 0, 0);
-                
-                if (dDate > nextDDate) {
-                    return res.status(400).json({ error: `Tanggal target tidak boleh melebihi tahapan selanjutnya. Batas maksimal: ${minNextDeadline.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}` });
-                }
-            }
-
-            // Direct DB update — bypass StageService untuk menghindari konflik tipe deadline
+            // Format deadline Date
             const [updated] = await db.update(stages)
                 .set({
                     pjId: user.id,
@@ -938,7 +905,7 @@ export const StageController = {
 
             const start = startDate ? new Date(startDate) : new Date();
             const wf: 'sequential' | 'parallel' = workflow === 'parallel' ? 'parallel' : 'sequential';
-            const result = await autoAssignStages(normalized, start, wf);
+            const result = await autoAssignStages(normalized, start, wf, category);
 
             // Format response agar deadline jadi string ISO
             const formatted = result.map((r) => ({

@@ -180,9 +180,13 @@ export default function Dashboard() {
 
         return [...fromReview, ...fromDone]
     })
-    const overdueProjects = visibleProjects.filter(p => {
-        const s = getCurrentStage(p)
-        return isOverdueHelper(s)
+    const overdueProjects = visibleProjects.flatMap(p => {
+        const activeOverdue = (p.stages || []).filter(s =>
+            (s.status === 'active' || s.status === 'review' || s.status === 'revision') &&
+            isOverdueHelper(s)
+        )
+        if (activeOverdue.length === 0) return []
+        return [{ ...p, _overdueStage: activeOverdue[0], _overdueStages: activeOverdue }]
     })
     // Notifikasi Usulan untuk PJ Penyuntingan (Terbitan)
     const pendingProposals = visibleProjects.flatMap(p => {
@@ -544,7 +548,7 @@ export default function Dashboard() {
                                 </thead>
                                 <tbody className="text-sm">
                                     {expandedConfig.list.map((item, rowIdx) => {
-                                        const stage = item._reviewStage || item._proposalStage || getCurrentStage(item)
+                                        const stage = item._reviewStage || item._proposalStage || item._overdueStage || getCurrentStage(item)
                                         const project = item
                                         const pj = stage?.pj
                                         const isOverdue = isOverdueHelper(stage)

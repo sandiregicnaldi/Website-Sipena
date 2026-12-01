@@ -2807,3 +2807,17 @@ Dalam pengembangan berkelanjutan alur kerja redaksi pada `dasbor-penerbitan2`, t
    - PJ langsung terfasilitasi dengan pengingat proaktif mengenai tahapan revisi, usulan tata letak, dan review, sehingga alur produksi buku tidak lagi terhenti akibat ketidaktahuan personil.
 
 
+
+---
+
+## BAB 51 — Sinkronisasi Audit Fitur Dasbor Penerbitan (30 November 2026)
+
+Sumber: repo dasbor-penerbitan2 commit 2a9c968 & 68ba6fb.
+
+- Backend: alur DAG (paralel) kategori terbitan di autoAssignService; cloneProject kini menyalin deadline; validasi deadline linear di claimStage dihapus.
+- ProjectNew: validasi deadline linear dilonggarkan untuk kategori paralel.
+- PjActionAlertModal: stabilitas layout (flex-shrink / minHeight).
+- Dashboard, Projects: deteksi tahap terlambat di seluruh tahap aktif/review/revisi (paralel).
+- Reports: parseLocalDate aman zona waktu untuk hitung keterlambatan.
+- ProjectDetail: tab filter timeline (Semua/Tugas Saya/Aktif), lipat tahapan selesai, badge "Tugas Anda" + garis biru, kunci urutan saat filter aktif, deadline otomatis (hari kerja) saat tahap berikutnya aktif, hapus validasi deadline linear, reviewer dapat QC, teks modal salin proyek diperbarui.
+- Verifikasi: npm run build (frontend) dan tsc (server) lolos tanpa error.

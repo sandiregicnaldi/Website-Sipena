@@ -116,7 +116,7 @@ export default function Projects() {
 
     // Stats for summary banner
     const reviewCount   = activeProjects.filter(p => p.stages?.some(s => s.status === 'review')).length
-    const overdueCount  = activeProjects.filter(p => isOverdue(getCurrentStage(p))).length
+    const overdueCount  = activeProjects.filter(p => p.stages?.some(s => (s.status === 'active' || s.status === 'review' || s.status === 'revision') && isOverdue(s))).length
     const draftCount    = activeProjects.filter(p => getCurrentStage(p)?.status === 'draft').length
     const archivedTotal = projects.filter(p => p.status === 'archived').length
 
@@ -251,8 +251,10 @@ export default function Projects() {
                     {filteredProjects.map(project => {
                         const currentStage = getCurrentStage(project)
                         const reviewStage  = project.stages?.find(s => s.status === 'review')
-                        const pj           = currentStage?.pj
-                        const overdue      = isOverdue(currentStage)
+                        const overdueStage = project.stages?.find(s => (s.status === 'active' || s.status === 'review' || s.status === 'revision') && isOverdue(s))
+                        const overdue      = Boolean(overdueStage)
+                        const activeStageToShow = overdueStage || currentStage
+                        const pj           = activeStageToShow?.pj
                         const totalStages  = project.stages?.length || 1
                         const doneCount    = project.stages?.filter(s => s.status === 'done' || s.status === 'archived').length || 0
                         const catKey       = project.category?.toLowerCase() || 'lainnya'
@@ -269,7 +271,7 @@ export default function Projects() {
                             ? 'DIARSIPKAN'
                             : (doneCount === totalStages && totalStages > 0)
                                 ? 'SELESAI'
-                                : (currentStage?.label || '—')
+                                : (activeStageToShow?.label || '—')
 
                         return (
                             <a
@@ -368,7 +370,7 @@ export default function Projects() {
                                         <div className="text-right flex-shrink-0">
                                             <p className="text-[10px] font-bold text-slate-400 leading-none mb-0.5">Deadline</p>
                                             <p className={`text-xs font-bold ${overdue ? 'text-rose-500' : 'text-slate-700'}`}>
-                                                {currentStage?.deadline ? formatDate(currentStage.deadline) : '—'}
+                                                {activeStageToShow?.deadline ? formatDate(activeStageToShow.deadline) : '—'}
                                             </p>
                                         </div>
                                     </div>

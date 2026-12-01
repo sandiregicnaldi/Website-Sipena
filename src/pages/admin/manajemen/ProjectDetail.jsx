@@ -61,6 +61,8 @@ export default function ProjectDetail() {
 
     const project = projects.find(p => p.id === id)
     const [selectedStageIdx, setSelectedStageIdx] = useState(null)
+    const [stageFilter, setStageFilter] = useState('all') // 'all' | 'my' | 'active'
+    const [isCompletedCollapsed, setIsCompletedCollapsed] = useState(true)
     const [noteText, setNoteText] = useState('')
     const [noteAttachment, setNoteAttachment] = useState(null)
     const [isUploadingNote, setIsUploadingNote] = useState(false)
@@ -333,14 +335,41 @@ export default function ProjectDetail() {
     // --- Custom Role: PJ Sunting sebagai Reviewer Tata Letak Naskah ---
     const isTataLetakTerbitan = project.category === 'terbitan' && activeStage?.label === 'Tata Letak Naskah';
     const isTataLetakReviewer = isTataLetakTerbitan && stages.find(s => s.label === 'Penyuntingan')?.pjId === currentUser?.id;
-    const canReviewStage = isAdmin;
+    const canReviewStage = isReviewer || currentUser?.isReviewer === true || currentUser?.is_reviewer === true || currentUser?.role === 'reviewer' || isTataLetakReviewer || isAdmin;
 
     const catObj = categoriesMap?.[project.category] || CATEGORIES[project.category]
     const isFlexibleCategory = !['terbitan', 'medsos', 'keuangan'].includes(project.category) || catObj?.custom === true
     const isLainnya = isFlexibleCategory
     const isTerbitan = project.category === 'terbitan'
     const isUserReviewer = isReviewer || currentUser?.isReviewer === true || currentUser?.is_reviewer === true || currentUser?.role === 'reviewer'
-    const canReorderStages = isFlexibleCategory && stages.length > 1 && (isAdmin || isUserReviewer || isProjectCreator || isProjectPJ) && project.status !== 'archived'
+    
+    // Helper untuk mengecek apakah tahapan ini milik user yang login (sebagai PJ atau Kolaborator)
+    const isUserStage = (stg) => {
+        if (!currentUser?.id || !stg) return false
+        const sCoPjIds = (stg.coPjIds && Array.isArray(stg.coPjIds)) ? stg.coPjIds : (stg.coPjId ? [stg.coPjId] : [])
+        return stg.pjId === currentUser.id || sCoPjIds.includes(currentUser.id)
+    }
+
+    const myStagesCount = stages.filter(isUserStage).length
+    const activeStagesCount = stages.filter(s => s.status !== 'done' && s.status !== 'archived').length
+    const hasUnfinishedStages = activeStagesCount > 0
+    const shouldCollapseCompleted = isCompletedCollapsed && hasUnfinishedStages
+
+    const indexedStages = stages.map((stage, originalIdx) => ({ stage, originalIdx }))
+    const tabFilteredStages = indexedStages.filter(({ stage }) => {
+        if (stageFilter === 'my') return isUserStage(stage)
+        if (stageFilter === 'active') return stage.status !== 'done' && stage.status !== 'archived'
+        return true
+    })
+    const doneInTabCount = tabFilteredStages.filter(({ stage }) => stage.status === 'done' || stage.status === 'archived').length
+    const visibleStages = tabFilteredStages.filter(({ stage }) => {
+        if (shouldCollapseCompleted && (stage.status === 'done' || stage.status === 'archived')) {
+            return false
+        }
+        return true
+    })
+
+    const canReorderStages = isFlexibleCategory && stages.length > 1 && (isAdmin || isUserReviewer || isProjectCreator || isProjectPJ) && project.status !== 'archived' && stageFilter === 'all' && !shouldCollapseCompleted
     // Kategori sequential dengan PJ berbeda per tahap (seperti Terbitan)
     const isSequentialPerPJ = ['terbitan'].includes(project.category)
 
@@ -442,19 +471,56 @@ export default function ProjectDetail() {
         )
     )
 
+    const parseLocalDate = (deadline) => {
+        if (!deadline) return null
+        if (typeof deadline === 'string') {
+            const clean = deadline.includes('T') ? deadline.split('T')[0] : deadline
+            const parts = clean.split('-').map(Number)
+            if (parts.length === 3 && !isNaN(parts[0]) && !isNaN(parts[1]) && !isNaN(parts[2])) {
+                return new Date(parts[0], parts[1] - 1, parts[2])
+            }
+        }
+        const d = new Date(deadline)
+        if (isNaN(d.getTime())) return null
+        return new Date(d.getFullYear(), d.getMonth(), d.getDate())
+    }
+
     const isOverdue = (stage) => {
         if (!stage?.deadline || stage.status === 'done' || stage.status === 'archived') return false
         const today = new Date()
         today.setHours(0, 0, 0, 0)
-        let dl
-        if (typeof stage.deadline === 'string' && stage.deadline.includes('-') && !stage.deadline.includes('T')) {
-            const [year, month, day] = stage.deadline.split('-').map(Number)
-            dl = new Date(year, month - 1, day)
-        } else {
-            dl = new Date(stage.deadline)
-            dl.setHours(0, 0, 0, 0)
+        const dl = parseLocalDate(stage.deadline)
+        if (!dl) return false
+        return today.getTime() > dl.getTime()
+    }
+
+    const calculateWorkingDaysDate = (startDate, days) => {
+        const result = new Date(startDate)
+        let added = 0
+        while (added < days) {
+            result.setDate(result.getDate() + 1)
+            const day = result.getDay()
+            if (day !== 0 && day !== 6) {
+                added++
+            }
         }
-        return today > dl
+        const y = result.getFullYear()
+        const m = String(result.getMonth() + 1).padStart(2, '0')
+        const d = String(result.getDate()).padStart(2, '0')
+        return `${y}-${m}-${d}`
+    }
+
+    const getStageDefaultHk = (label) => {
+        const l = (label || '').toLowerCase()
+        if (l.includes('penyuntingan') && !l.includes('terjemahan')) return 7
+        if (l.includes('tata letak')) return 7
+        if (l.includes('desain sampul')) return 5
+        if (l.includes('terjemahkan')) return 14
+        if (l.includes('penyuntingan naskah terjemahan')) return 7
+        if (l.includes('penerbitan isbn') || l.includes('isbn')) return 3
+        if (l.includes('kendali kualitas')) return 2
+        if (l.includes('kelengkapan naskah') || l.includes('surat penerimaan') || l.includes('nip') || l.includes('nomor induk') || l.includes('dummy') || l.includes('sipena') || l.includes('keterangan terbit') || l.includes('serah terima')) return 1
+        return 2
     }
 
     const formatDate = (iso) => {
@@ -471,15 +537,9 @@ export default function ProjectDetail() {
         if (!deadline) return null
         const today = new Date()
         today.setHours(0, 0, 0, 0)
-        let dl
-        if (typeof deadline === 'string' && deadline.includes('-') && !deadline.includes('T')) {
-            const [year, month, day] = deadline.split('-').map(Number)
-            dl = new Date(year, month - 1, day)
-        } else {
-            dl = new Date(deadline)
-            dl.setHours(0, 0, 0, 0)
-        }
-        const diffMs = dl - today
+        const dl = parseLocalDate(deadline)
+        if (!dl) return null
+        const diffMs = dl.getTime() - today.getTime()
         const diff = Math.round(diffMs / 86400000)
         if (diff < 0) return { text: `${Math.abs(diff)} hari terlambat`, overdue: true }
         if (diff === 0) return { text: 'Hari ini', overdue: false }
@@ -774,15 +834,28 @@ export default function ProjectDetail() {
 
                     for (const stg of tempStages) {
                         if (stg.status === 'draft' && shouldStageBeActive(stg.label)) {
-                            await updateStage(stg.id, { status: 'active' });
-                            tempStages = tempStages.map(s => s.id === stg.id ? { ...s, status: 'active' } : s);
+                            const isPastDeadline = stg.deadline && isOverdue(stg);
+                            const updatePayload = { status: 'active' };
+                            // Jika deadline belum ada atau sudah kadaluarsa di masa lalu, set deadline baru dari hari ini + HK
+                            if (!stg.deadline || isPastDeadline) {
+                                const hk = getStageDefaultHk(stg.label);
+                                updatePayload.deadline = calculateWorkingDaysDate(new Date(), hk);
+                            }
+                            await updateStage(stg.id, updatePayload);
+                            tempStages = tempStages.map(s => s.id === stg.id ? { ...s, ...updatePayload } : s);
                         }
                     }
                 } else {
                     const nextDraft = stages.find((s, idx) => idx > activeStageIdx && s.status === 'draft')
                     if (nextDraft) {
                         const pjOverride = (!isSequentialPerPJ && project.singlePJ) ? activeStage.pjId : null
-                        await updateStage(nextDraft.id, { status: 'active', ...(pjOverride ? { pjId: pjOverride } : {}) })
+                        const isPastDeadline = nextDraft.deadline && isOverdue(nextDraft);
+                        const updatePayload = { status: 'active', ...(pjOverride ? { pjId: pjOverride } : {}) };
+                        if (!nextDraft.deadline || isPastDeadline) {
+                            const hk = getStageDefaultHk(nextDraft.label);
+                            updatePayload.deadline = calculateWorkingDaysDate(new Date(), hk);
+                        }
+                        await updateStage(nextDraft.id, updatePayload)
                     }
                 }
             }
@@ -871,36 +944,14 @@ export default function ProjectDetail() {
         setResultLink(null)
     }
 
-    // Save stage deadline (Terbitan) — PJ sets once, admin can update
+    // Save stage deadline (Terbitan & lainnya) — PJ / admin sets deadline
     const handleSaveStageDeadline = async (stageId, stageIdx) => {
         const val = stageDeadlineInput[stageId]
         if (!val) return
-        const errors = { ...stageDeadlineErrors }
-        let hasError = false
-        if (isTerbitan) {
-            for (let j = stageIdx - 1; j >= 0; j--) {
-                if (stages[j]?.deadline) {
-                    const prev = stages[j].deadline.split('T')[0]
-                    if (val < prev) { errors[stageId] = `Tidak boleh lebih awal dari Tahap ${j + 1} (${formatDate(stages[j].deadline)})`; hasError = true }
-                    break
-                }
-            }
-            if (!hasError) {
-                for (let j = stageIdx + 1; j < stages.length; j++) {
-                    if (stages[j]?.deadline) {
-                        const next = stages[j].deadline.split('T')[0]
-                        if (val > next) { errors[stageId] = `Tidak boleh lebih akhir dari Tahap ${j + 1} (${formatDate(stages[j].deadline)})`; hasError = true }
-                        break
-                    }
-                }
-            }
-        }
-        if (hasError) { setStageDeadlineErrors(errors); return }
-        delete errors[stageId]
-        setStageDeadlineErrors(errors)
         try {
             await updateStage(stageId, { deadline: val })
             setStageDeadlineInput(prev => { const c = { ...prev }; delete c[stageId]; return c })
+            setStageDeadlineErrors(prev => { const c = { ...prev }; delete c[stageId]; return c })
             showToast('Deadline berhasil disimpan!', 'success')
         } catch { showToast('Gagal menyimpan deadline.', 'error') }
     }
@@ -1427,32 +1478,226 @@ export default function ProjectDetail() {
             <div className="detail-grid">
                 {/* Left: Pipeline */}
                 <div className="card timeline-card">
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem', flexShrink: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.6rem', flexShrink: 0 }}>
                         <div className="card-title" style={{ margin: 0 }}>Timeline Tahapan</div>
-                        {canReorderStages && (
-                            <span 
-                                style={{ 
-                                    fontSize: '0.7rem', 
-                                    color: 'var(--text-muted)', 
-                                    display: 'inline-flex', 
-                                    alignItems: 'center', 
-                                    gap: '3px',
-                                    background: 'var(--surface-hover)',
-                                    padding: '2px 8px',
-                                    borderRadius: '12px',
-                                    fontWeight: 500,
-                                    userSelect: 'none'
-                                }}
-                                title="Anda dapat menahan dan menggeser tahapan untuk mengubah urutannya"
-                            >
-                                <span className="material-symbols-outlined" style={{ fontSize: '13px' }}>drag_indicator</span>
-                                Geser Urutan
-                            </span>
+                        {isFlexibleCategory && stages.length > 1 && (isAdmin || isUserReviewer || isProjectCreator || isProjectPJ) && project.status !== 'archived' && (
+                            canReorderStages ? (
+                                <span 
+                                    style={{ 
+                                        fontSize: '0.7rem', 
+                                        color: 'var(--text-muted)', 
+                                        display: 'inline-flex', 
+                                        alignItems: 'center', 
+                                        gap: '3px',
+                                        background: 'var(--surface-hover)',
+                                        padding: '2px 8px',
+                                        borderRadius: '12px',
+                                        fontWeight: 500,
+                                        userSelect: 'none'
+                                    }}
+                                    title="Anda dapat menahan dan menggeser tahapan untuk mengubah urutannya"
+                                >
+                                    <span className="material-symbols-outlined" style={{ fontSize: '13px' }}>drag_indicator</span>
+                                    Geser Urutan
+                                </span>
+                            ) : (
+                                <span 
+                                    style={{ 
+                                        fontSize: '0.68rem', 
+                                        color: 'var(--text-muted)', 
+                                        display: 'inline-flex', 
+                                        alignItems: 'center', 
+                                        gap: '2px',
+                                        padding: '2px 6px',
+                                        userSelect: 'none',
+                                        opacity: 0.65
+                                    }}
+                                    title="Pindah ke tab 'Semua' dan buka tahapan selesai untuk mengubah urutan"
+                                >
+                                    Urutan Terkunci
+                                </span>
+                            )
                         )}
                     </div>
+
+                    {/* Filter Tabs: Semua / Tugas Saya / Aktif */}
+                    <div style={{ display: 'flex', gap: '4px', background: 'var(--surface-hover, #f1f5f9)', padding: '3px', borderRadius: '8px', marginBottom: '0.75rem', flexShrink: 0 }}>
+                        <button
+                            type="button"
+                            onClick={() => setStageFilter('all')}
+                            style={{
+                                flex: 1,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '5px',
+                                padding: '5px 6px',
+                                fontSize: '0.73rem',
+                                fontWeight: stageFilter === 'all' ? 700 : 500,
+                                color: stageFilter === 'all' ? 'var(--text-main, #0f172a)' : 'var(--text-muted, #64748b)',
+                                background: stageFilter === 'all' ? 'var(--surface, #ffffff)' : 'transparent',
+                                borderRadius: '6px',
+                                border: stageFilter === 'all' ? '1px solid var(--border-color, #e2e8f0)' : '1px solid transparent',
+                                boxShadow: stageFilter === 'all' ? '0 1px 2px rgba(0,0,0,0.05)' : 'none',
+                                cursor: 'pointer',
+                                transition: 'all 0.15s ease'
+                            }}
+                        >
+                            <span>Semua</span>
+                            <span style={{
+                                fontSize: '0.68rem',
+                                padding: '1px 5px',
+                                borderRadius: '10px',
+                                background: stageFilter === 'all' ? '#eff6ff' : 'rgba(148, 163, 184, 0.2)',
+                                color: stageFilter === 'all' ? '#1d4ed8' : 'var(--text-muted, #64748b)',
+                                fontWeight: 700
+                            }}>
+                                {stages.length}
+                            </span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setStageFilter('my')}
+                            style={{
+                                flex: 1,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '5px',
+                                padding: '5px 6px',
+                                fontSize: '0.73rem',
+                                fontWeight: stageFilter === 'my' ? 700 : 500,
+                                color: stageFilter === 'my' ? 'var(--text-main, #0f172a)' : 'var(--text-muted, #64748b)',
+                                background: stageFilter === 'my' ? 'var(--surface, #ffffff)' : 'transparent',
+                                borderRadius: '6px',
+                                border: stageFilter === 'my' ? '1px solid var(--border-color, #e2e8f0)' : '1px solid transparent',
+                                boxShadow: stageFilter === 'my' ? '0 1px 2px rgba(0,0,0,0.05)' : 'none',
+                                cursor: 'pointer',
+                                transition: 'all 0.15s ease'
+                            }}
+                        >
+                            <span>Tugas Saya</span>
+                            <span style={{
+                                fontSize: '0.68rem',
+                                padding: '1px 5px',
+                                borderRadius: '10px',
+                                background: stageFilter === 'my' ? '#eff6ff' : 'rgba(148, 163, 184, 0.2)',
+                                color: stageFilter === 'my' ? '#1d4ed8' : 'var(--text-muted, #64748b)',
+                                fontWeight: 700
+                            }}>
+                                {myStagesCount}
+                            </span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setStageFilter('active')}
+                            style={{
+                                flex: 1,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '5px',
+                                padding: '5px 6px',
+                                fontSize: '0.73rem',
+                                fontWeight: stageFilter === 'active' ? 700 : 500,
+                                color: stageFilter === 'active' ? 'var(--text-main, #0f172a)' : 'var(--text-muted, #64748b)',
+                                background: stageFilter === 'active' ? 'var(--surface, #ffffff)' : 'transparent',
+                                borderRadius: '6px',
+                                border: stageFilter === 'active' ? '1px solid var(--border-color, #e2e8f0)' : '1px solid transparent',
+                                boxShadow: stageFilter === 'active' ? '0 1px 2px rgba(0,0,0,0.05)' : 'none',
+                                cursor: 'pointer',
+                                transition: 'all 0.15s ease'
+                            }}
+                        >
+                            <span>Aktif</span>
+                            <span style={{
+                                fontSize: '0.68rem',
+                                padding: '1px 5px',
+                                borderRadius: '10px',
+                                background: stageFilter === 'active' ? '#eff6ff' : 'rgba(148, 163, 184, 0.2)',
+                                color: stageFilter === 'active' ? '#1d4ed8' : 'var(--text-muted, #64748b)',
+                                fontWeight: 700
+                            }}>
+                                {activeStagesCount}
+                            </span>
+                        </button>
+                    </div>
+
                     <div className="timeline-pipeline-scroll custom-scrollbar">
                         <div className="pipeline">
-                            {stages.map((stage, idx) => {
+                            {/* Bar Lipat Tahapan Selesai */}
+                            {doneInTabCount > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setIsCompletedCollapsed(prev => !prev)}
+                                    style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'space-between',
+                                        width: '100%',
+                                        padding: '7px 10px',
+                                        background: shouldCollapseCompleted ? 'var(--surface-hover, #f8fafc)' : 'transparent',
+                                        border: '1px solid var(--border-color, #e2e8f0)',
+                                        borderRadius: '8px',
+                                        marginBottom: '8px',
+                                        cursor: 'pointer',
+                                        transition: 'all 0.15s ease'
+                                    }}
+                                >
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                        <span className="material-symbols-outlined" style={{ fontSize: '16px', color: 'var(--success, #16a34a)' }}>
+                                            check_circle
+                                        </span>
+                                        <span style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--text-body, #334155)' }}>
+                                            {doneInTabCount} Tahapan Selesai
+                                        </span>
+                                    </div>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '2px', fontSize: '0.68rem', color: 'var(--text-muted, #64748b)' }}>
+                                        <span>{shouldCollapseCompleted ? 'Tampilkan' : 'Sembunyikan'}</span>
+                                        <span className="material-symbols-outlined" style={{ fontSize: '15px' }}>
+                                            {shouldCollapseCompleted ? 'expand_more' : 'expand_less'}
+                                        </span>
+                                    </div>
+                                </button>
+                            )}
+
+                            {visibleStages.length === 0 ? (
+                                <div style={{ padding: '24px 12px', textAlign: 'center', color: '#64748b' }}>
+                                    <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: 'var(--surface-hover, #f1f5f9)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 8px' }}>
+                                        <span className="material-symbols-outlined" style={{ fontSize: '18px', color: '#94a3b8' }}>
+                                            {stageFilter === 'my' ? 'person' : 'check'}
+                                        </span>
+                                    </div>
+                                    <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-body, #334155)' }}>
+                                        {stageFilter === 'my' ? 'Tidak Ada Tugas untuk Anda' : 'Tidak Ada Tahapan'}
+                                    </div>
+                                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted, #94a3b8)', marginTop: '2px' }}>
+                                        {stageFilter === 'my' 
+                                            ? 'Anda belum ditugaskan pada tahapan di proyek ini' 
+                                            : 'Semua tahapan yang disaring telah selesai atau tidak tersedia'}
+                                    </div>
+                                    {stageFilter !== 'all' && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setStageFilter('all')}
+                                            style={{
+                                                marginTop: '8px',
+                                                padding: '4px 10px',
+                                                fontSize: '0.7rem',
+                                                fontWeight: 600,
+                                                color: '#1d4ed8',
+                                                background: '#eff6ff',
+                                                border: 'none',
+                                                borderRadius: '6px',
+                                                cursor: 'pointer'
+                                            }}
+                                        >
+                                            Lihat Semua
+                                        </button>
+                                    )}
+                                </div>
+                            ) : (
+                                visibleStages.map(({ stage, originalIdx: idx }) => {
                             const stagePJ = stage.pj || null
                             const overdue = isOverdue(stage)
                             const isDragging = draggedStageIdx === idx
@@ -1488,6 +1733,7 @@ export default function ProjectDetail() {
                                         opacity: isDragging ? 0.35 : 1,
                                         borderTop: isOverAbove ? '2px solid var(--primary)' : undefined,
                                         borderBottom: isOverBelow ? '2px solid var(--primary)' : undefined,
+                                        borderLeft: isOver ? undefined : isUserStage(stage) && stage.status !== 'done' && stage.status !== 'archived' ? '3.5px solid #2563eb' : undefined,
                                         boxShadow: isOverAbove 
                                             ? '0 -3px 6px -2px rgba(59, 130, 246, 0.4)' 
                                             : isOverBelow 
@@ -1576,6 +1822,20 @@ export default function ProjectDetail() {
                                             )}
                                         </div>
                                         <div className="stage-meta">
+                                            {isUserStage(stage) && (
+                                                <span style={{ 
+                                                    fontSize: '0.62rem', 
+                                                    background: '#eff6ff', 
+                                                    color: '#1d4ed8', 
+                                                    padding: '1px 5px', 
+                                                    borderRadius: '4px', 
+                                                    fontWeight: 700, 
+                                                    marginRight: '6px',
+                                                    display: 'inline-block' 
+                                                }}>
+                                                    Tugas Anda
+                                                </span>
+                                            )}
                                             {stage.pj ? `PJ: ${stage.pj.name}` : (stage.pjId ? 'PJ: Personil Terpilih' : 'Belum ditugaskan')}
                                             {(() => {
                                                 const cIds = (stage.coPjIds && Array.isArray(stage.coPjIds) && stage.coPjIds.length > 0)
@@ -1665,7 +1925,8 @@ export default function ProjectDetail() {
                                     </div>
                                 </div>
                             )
-                        })}
+                        })
+                    )}
                     </div>
 
                     {/* Add stage button for lainnya — accessible to both admin and user */}
@@ -3486,8 +3747,8 @@ export default function ProjectDetail() {
                         </div>
                         <div className="modal-body">
                             <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
-                                Proyek baru akan dibuat dengan tahapan yang sama beserta penugasan PJ.
-                                Deadline, progress, dan catatan tidak akan disalin.
+                                Proyek baru akan dibuat dengan tahapan yang sama beserta penugasan PJ dan tanggal deadline.
+                                Progress, catatan, dan link hasil tidak akan disalin (dimulai dari 0%).
                             </p>
                             <div className="form-group">
                                 <label className="form-label">Nama Proyek Baru</label>
@@ -3504,8 +3765,8 @@ export default function ProjectDetail() {
                                 <strong>Yang akan disalin:</strong>
                                 <ul style={{ marginTop: '0.375rem', paddingLeft: '1.25rem' }}>
                                     <li>✅ Nama, kategori, dan jenis proyek</li>
-                                    <li>✅ {stages.length} tahapan beserta penugasan PJ</li>
-                                    <li>❌ Deadline, progress, catatan, dan link hasil</li>
+                                    <li>✅ {stages.length} tahapan beserta penugasan PJ & tanggal deadline</li>
+                                    <li>❌ Progress (0%), catatan diskusi, dan link hasil</li>
                                 </ul>
                             </div>
                         </div>

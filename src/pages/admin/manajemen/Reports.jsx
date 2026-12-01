@@ -139,19 +139,27 @@ export default function Reports() {
         return new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
     }
 
+    const parseLocalDate = (deadline) => {
+        if (!deadline) return null
+        if (typeof deadline === 'string') {
+            const clean = deadline.includes('T') ? deadline.split('T')[0] : deadline
+            const parts = clean.split('-').map(Number)
+            if (parts.length === 3 && !isNaN(parts[0]) && !isNaN(parts[1]) && !isNaN(parts[2])) {
+                return new Date(parts[0], parts[1] - 1, parts[2])
+            }
+        }
+        const d = new Date(deadline)
+        if (isNaN(d.getTime())) return null
+        return new Date(d.getFullYear(), d.getMonth(), d.getDate())
+    }
+
     const daysLate = (deadline) => {
         if (!deadline) return 0
         const today = new Date()
         today.setHours(0, 0, 0, 0)
-        let dl
-        if (typeof deadline === 'string' && deadline.includes('-') && !deadline.includes('T')) {
-            const [year, month, day] = deadline.split('-').map(Number)
-            dl = new Date(year, month - 1, day)
-        } else {
-            dl = new Date(deadline)
-            dl.setHours(0, 0, 0, 0)
-        }
-        return Math.max(0, Math.floor((today - dl) / 86400000))
+        const dl = parseLocalDate(deadline)
+        if (!dl) return 0
+        return Math.max(0, Math.floor((today.getTime() - dl.getTime()) / 86400000))
     }
 
     const getAllPJs = (project) => {

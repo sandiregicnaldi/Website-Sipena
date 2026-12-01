@@ -254,7 +254,8 @@ export const ProjectService = {
                 const assigned = await autoAssignStages(
                     stageInputs,
                     new Date(),
-                    categoryConfig?.workflow === 'parallel' ? 'parallel' : 'sequential'
+                    categoryConfig?.workflow === 'parallel' ? 'parallel' : 'sequential',
+                    data.category
                 );
 
                 // Merge hasil auto-assign ke finalStages (pertahankan score dan field lainnya)
@@ -606,7 +607,7 @@ export const ProjectService = {
                     pjId: s.pjId || null,   // Salin PJ
                     coPjId: s.coPjId || null, // Salin co-PJ
                     coPjIds: (s as any).coPjIds || (s.coPjId ? [s.coPjId] : []),
-                    deadline: null,          // Reset deadline
+                    deadline: s.deadline ? new Date(s.deadline) : null, // Salin deadline tahapan
                     progress: 0,             // Reset progress
                     score: s.score,          // Salin skor tahap
                     notes: null,             // Kosongkan catatan

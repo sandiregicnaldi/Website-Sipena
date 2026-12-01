@@ -179,12 +179,14 @@ async function pickBestPJ(
  * @param startDate   - Tanggal mulai proyek (biasanya hari ini)
  * @param workflow    - 'sequential' (default): deadline kumulatif estafet
  *                      'parallel': semua tahap dihitung dari startDate, tidak kumulatif
+ * @param category    - 'terbitan' dll, jika terbitan akan menggunakan aturan dependensi DAG
  * @returns           - Array AssignedStageResult per tahapan
  */
 export async function autoAssignStages(
     stageLabels: { label: string; order: number }[],
     startDate: Date,
-    workflow: 'sequential' | 'parallel' = 'sequential'
+    workflow: 'sequential' | 'parallel' = 'sequential',
+    category?: string
 ): Promise<AssignedStageResult[]> {
     const deadlineConfig = await getStageDeadlines();
 
@@ -196,15 +198,76 @@ export async function autoAssignStages(
 
     const results: AssignedStageResult[] = [];
 
-    // Sequential: deadline bergerak maju dari titik terakhir (estafet)
-    // Parallel: setiap tahap dihitung dari startDate yang sama (serentak)
+    // Deteksi apakah alur kerja Terbitan DAG
+    const isTerbitanFlow = category === 'terbitan' || stageLabels.some(s => s.label?.toLowerCase().includes('kelengkapan naskah'));
+
+    // Map untuk menyimpan tanggal selesai setiap tahapan di Terbitan
+    const finishedDeadlinesMap: { label: string; deadline: Date }[] = [];
+
+    // Sequential estafet fallback untuk kategori linear non-terbitan
     let cumulativeDate = new Date(startDate);
 
     for (const { label, order } of stageLabels) {
         const hk = deadlineConfig[label] ?? 1;
+        const norm = label.trim().toLowerCase();
 
         let deadline: Date;
-        if (workflow === 'parallel') {
+        if (isTerbitanFlow) {
+            // Helper untuk mengambil deadline dari tahapan prasyarat
+            const getPrereqDeadline = (keyword: string): Date | null => {
+                const found = finishedDeadlinesMap.find(f => f.label.includes(keyword));
+                return found ? found.deadline : null;
+            };
+
+            let stageStartDate = new Date(startDate);
+
+            if (norm.includes('kelengkapan naskah') || norm === 'terjemahkan') {
+                stageStartDate = new Date(startDate);
+            } else if (norm.includes('surat penerimaan terbitan') ||
+                       (norm.includes('penyuntingan') && !norm.includes('terjemahan')) ||
+                       norm.includes('penginputan nomor induk') || norm.includes('nip') ||
+                       norm.includes('desain sampul')) {
+                // Dimulai setelah Kelengkapan Naskah selesai
+                stageStartDate = getPrereqDeadline('kelengkapan naskah') || new Date(startDate);
+            } else if (norm.includes('penyuntingan naskah terjemahan')) {
+                stageStartDate = getPrereqDeadline('terjemahkan') || new Date(startDate);
+            } else if (norm.includes('tata letak naskah')) {
+                // Dimulai setelah Penyuntingan selesai
+                stageStartDate = getPrereqDeadline('penyuntingan') || new Date(startDate);
+            } else if (norm.includes('pembuatan dummy') && !norm.includes('final')) {
+                // Titik Temu 1: Tata Letak, Desain Sampul, dan Penginputan NIP
+                const prereqs = [
+                    getPrereqDeadline('tata letak naskah'),
+                    getPrereqDeadline('desain sampul'),
+                    getPrereqDeadline('nomor induk') || getPrereqDeadline('nip')
+                ].filter((d): d is Date => d !== null);
+
+                if (prereqs.length > 0) {
+                    stageStartDate = new Date(Math.max(...prereqs.map(d => d.getTime())));
+                }
+            } else if (norm.includes('kendali kualitas')) {
+                // Titik Temu 2: Pembuatan Dummy dan Surat Penerimaan Terbitan
+                const prereqs = [
+                    getPrereqDeadline('pembuatan dummy'),
+                    getPrereqDeadline('surat penerimaan')
+                ].filter((d): d is Date => d !== null);
+
+                if (prereqs.length > 0) {
+                    stageStartDate = new Date(Math.max(...prereqs.map(d => d.getTime())));
+                }
+            } else if (norm.includes('penerbitan isbn') || norm.includes('isbn')) {
+                stageStartDate = getPrereqDeadline('kendali kualitas') || new Date(startDate);
+            } else if (norm.includes('dummy final')) {
+                stageStartDate = getPrereqDeadline('isbn') || new Date(startDate);
+            } else if (norm.includes('unggah ke sipena') || norm.includes('sipena')) {
+                stageStartDate = getPrereqDeadline('dummy final') || new Date(startDate);
+            } else if (norm.includes('surat keterangan terbit') || norm.includes('serah terima')) {
+                stageStartDate = getPrereqDeadline('sipena') || new Date(startDate);
+            }
+
+            deadline = addWorkingDays(stageStartDate, hk);
+            finishedDeadlinesMap.push({ label: norm, deadline });
+        } else if (workflow === 'parallel') {
             // Semua tahap berakhir pada tanggal yang sama (startDate + HK tahap ini)
             // Tidak kumulatif — masing-masing dihitung dari startDate
             deadline = addWorkingDays(new Date(startDate), hk);

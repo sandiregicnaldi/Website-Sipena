@@ -139,7 +139,12 @@ export default function ProjectNew() {
 
     const handleDeadlineChange = (idx, value) => {
         updateStageAssignment(idx, 'deadline', value)
-        if (!isSequentialWithAllPJ) return
+        // Validasi urutan linear hanya berlaku jika kategori bertipe sekuensial murni (seperti Keuangan)
+        // Kategori Terbitan (bercabang paralel) dan Medsos (paralel) bebas menentukan tanggal masing-masing
+        if (category !== 'keuangan') {
+            setDeadlineErrors({})
+            return
+        }
         const newAssign = { ...stageAssignments, [idx]: { ...stageAssignments[idx], deadline: value } }
         const deadlines = stages.map((_, i) => newAssign[i]?.deadline || '')
         const errors = {}
