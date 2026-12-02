@@ -1,6 +1,6 @@
 import React, { useState, useEffect, forwardRef, useImperativeHandle } from 'react';
 import { RotateCw, AlertCircle } from 'lucide-react';
-import axios from 'axios';
+import { api } from '../lib/api';
 
 /**
  * Komponen CAPTCHA Interaktif untuk Pengamanan Anti-Brute Force
@@ -20,7 +20,7 @@ const CaptchaChallenge = forwardRef(({ onVerifyChange, isError, errorMessage }, 
 
     try {
       // Panggil backend API captcha jika tersedia
-      const res = await axios.get('/api/auth/captcha-new');
+      const res = await api.get('/auth/captcha-new');
       if (res.data && res.data.token) {
         setChallenge(res.data);
       } else {

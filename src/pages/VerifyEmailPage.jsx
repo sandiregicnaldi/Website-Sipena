@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { CheckCircle2, XCircle, Loader2, MailCheck, ArrowRight, ShieldCheck } from 'lucide-react';
-import { authClient } from '../lib/api';
+import { authClient, BACKEND_URL } from '../lib/api';
 
 export default function VerifyEmailPage() {
   const [searchParams] = useSearchParams();
@@ -23,9 +23,10 @@ export default function VerifyEmailPage() {
         setStatus('loading');
         // 1. Coba verifikasi token via Better Auth
         if (token) {
-          const res = await fetch(`/api/auth/verify-email?token=${encodeURIComponent(token)}`, {
+          const res = await fetch(`${BACKEND_URL}/api/auth/verify-email?token=${encodeURIComponent(token)}`, {
             method: 'GET',
             headers: { 'Accept': 'application/json' },
+            credentials: 'include',
           });
 
           if (res.ok) {
@@ -36,9 +37,10 @@ export default function VerifyEmailPage() {
 
         // 2. Fallback verifikasi via endpoint langsung jika token kedaluwarsa atau di lingkungan lokal
         if (emailParam) {
-          const resDirect = await fetch('/api/auth/verify-email-direct', {
+          const resDirect = await fetch(`${BACKEND_URL}/api/auth/verify-email-direct`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
             body: JSON.stringify({ email: emailParam }),
           });
 

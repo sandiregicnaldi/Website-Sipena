@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect } from 'react';
-import { authClient, SipenaAPI } from '../lib/api';
+import { authClient, SipenaAPI, BACKEND_URL } from '../lib/api';
 
 const SESSION_INACTIVITY_LIMIT_MS = 4 * 60 * 60 * 1000; // 4 jam batas inaktivitas
 const LAST_ACTIVE_KEY = 'sipena_last_active_at';
@@ -104,7 +104,7 @@ export const AuthProvider = ({ children }) => {
 
   const login = async (userData) => {
     try {
-      const res = await fetch('/api/auth/sign-in/email', {
+      const res = await fetch(`${BACKEND_URL}/api/auth/sign-in/email`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',

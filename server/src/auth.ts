@@ -76,6 +76,7 @@ export const auth = betterAuth({
             "https://sipena.perpusnas.go.id",
             "https://admin.sipena.perpusnas.go.id",
             "https://manajemen.sipena.perpusnas.go.id",
+            "https://*.vercel.app",
         ];
         // Tambahkan semua port localhost yang mungkin dipakai Vite saat dev
         for (let port = 5173; port <= 5180; port++) {
@@ -134,17 +135,23 @@ export const auth = betterAuth({
             karyaEksternal: { type: "string", required: false, input: true },
         },
     },
-    advanced: {
-        useSecureCookies: false, // Set to true in production if using HTTPS
-        crossSubDomainCookies: {
-            enabled: true
-        },
-        defaultCookieAttributes: {
-            sameSite: 'lax' as const,
-            secure: false, // Set to true in production with HTTPS
-            maxAge: 60 * 60 * 4, // 4 jam
-        },
-    },
+    advanced: (() => {
+        const isHttps =
+            (process.env.BETTER_AUTH_URL || "").startsWith("https://") ||
+            (process.env.FRONTEND_URL || "").startsWith("https://") ||
+            process.env.NODE_ENV === "production";
+        return {
+            useSecureCookies: isHttps,
+            crossSubDomainCookies: {
+                enabled: !isHttps,
+            },
+            defaultCookieAttributes: {
+                sameSite: (isHttps ? "none" : "lax") as "none" | "lax",
+                secure: isHttps,
+                maxAge: 60 * 60 * 4, // 4 jam
+            },
+        };
+    })(),
     onAPIError: {
         throw: false,
         onError: (error: any, ctx: any) => {

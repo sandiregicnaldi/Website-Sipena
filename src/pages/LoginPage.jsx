@@ -243,7 +243,8 @@ const LoginPage = () => {
     if (!emailToActivate) return;
     setIsActivating(true);
     try {
-      const res = await fetch('/api/auth/verify-email-direct', {
+      const backendBase = (import.meta.env.VITE_BACKEND_URL || '').replace(/\/+$/, '');
+      const res = await fetch(`${backendBase}/api/auth/verify-email-direct`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: emailToActivate }),

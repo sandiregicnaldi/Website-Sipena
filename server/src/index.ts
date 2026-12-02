@@ -11,6 +11,7 @@ import { toNodeHandler } from "better-auth/node";
 import { authMiddleware } from "./middlewares/auth";
 import { startPolling } from "./services/telegramService";
 import { startAutoArchiveJob } from "./services/projectService";
+import { ensureTrialAdmin } from "./utils/trialAdminSeed";
 import {
     loginRateLimiter,
     AuthSecurityController,
@@ -670,6 +671,15 @@ async function runMigrations() {
 }
 
 runMigrations().then(async () => {
+    if (process.env.SEED_TRIAL_ADMIN === "true") {
+        try {
+            const res = await ensureTrialAdmin();
+            console.log(`[seed:trial-admin] Akun trial siap: ${res.email} (created=${res.created})`);
+        } catch (err) {
+            console.warn("[seed:trial-admin] Gagal auto-seed akun trial:", (err as Error).message);
+        }
+    }
+
     app.listen(PORT, async () => {
         console.log(`Server running on port ${PORT}`);
         await startPolling();
