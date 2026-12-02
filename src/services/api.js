@@ -1,4 +1,6 @@
 
+import { compressImageIfNeeded } from '../utils/imageCompress';
+
 // In production (Vercel), VITE_BACKEND_URL should be set to your Railway backend URL.
 // In local development, it is empty so requests fall back to the Vite proxy via '/api'.
 const API_URL = (import.meta.env.VITE_BACKEND_URL || '') + '/api';
@@ -23,7 +25,10 @@ async function fetchAPI(endpoint, options = {}) {
 
     if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        const msg = errorData.message || (typeof errorData.error === 'string' ? errorData.error : errorData.error?.message) || errorData.body?.message || `API Error: ${response.statusText}`;
+        const fallbackMsg = response.status === 413
+            ? 'Ukuran gambar/berkas terlalu besar untuk server (HTTP 413). Silakan gunakan berkas yang lebih kecil.'
+            : `API Error: ${response.statusText || response.status}`;
+        const msg = errorData.message || (typeof errorData.error === 'string' ? errorData.error : errorData.error?.message) || errorData.body?.message || fallbackMsg;
         const err = new Error(msg);
         err.status = response.status;
         err.requiresCaptcha = errorData.requiresCaptcha === true;
@@ -280,12 +285,21 @@ export const api = {
     },
     // Uploads
     uploads: {
-        uploadFile: (fileOrFormData) => {
-            let body = fileOrFormData;
-            if (!(fileOrFormData instanceof FormData)) {
-                body = new FormData();
-                body.append('file', fileOrFormData);
-                body.append('attachment', fileOrFormData);
+        uploadFile: async (fileOrFormData) => {
+            const body = new FormData();
+            if (fileOrFormData instanceof FormData) {
+                for (const [key, value] of fileOrFormData.entries()) {
+                    if (value instanceof File) {
+                        const processed = await compressImageIfNeeded(value);
+                        body.append(key, processed, processed.name);
+                    } else {
+                        body.append(key, value);
+                    }
+                }
+            } else {
+                const processed = await compressImageIfNeeded(fileOrFormData);
+                body.append('file', processed, processed.name);
+                body.append('attachment', processed, processed.name);
             }
             return fetchAPI('/upload', {
                 method: 'POST',

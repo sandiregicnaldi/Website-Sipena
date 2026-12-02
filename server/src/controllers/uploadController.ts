@@ -160,7 +160,7 @@ export const UploadController = {
         upload.any()(req, res, (err) => {
             if (err) {
                 if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
-                    return res.status(400).json({ error: "Ukuran berkas maksimal 10 MB" });
+                    return res.status(413).json({ error: "Ukuran berkas maksimal 10 MB" });
                 }
                 return res.status(400).json({ error: err.message || "Gagal mengunggah berkas" });
             }

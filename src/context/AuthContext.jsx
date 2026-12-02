@@ -229,6 +229,7 @@ export const AuthProvider = ({ children }) => {
 
   const logout = async (redirectPath = '/') => {
     localStorage.removeItem(LAST_ACTIVE_KEY);
+    sessionStorage.removeItem('sipena_pj_awareness_dismissed');
     await authClient.signOut();
     window.location.href = redirectPath; // Refresh state
   };

@@ -2821,3 +2821,16 @@ Sumber: repo dasbor-penerbitan2 commit 2a9c968 & 68ba6fb.
 - Reports: parseLocalDate aman zona waktu untuk hitung keterlambatan.
 - ProjectDetail: tab filter timeline (Semua/Tugas Saya/Aktif), lipat tahapan selesai, badge "Tugas Anda" + garis biru, kunci urutan saat filter aktif, deadline otomatis (hari kerja) saat tahap berikutnya aktif, hapus validasi deadline linear, reviewer dapat QC, teks modal salin proyek diperbarui.
 - Verifikasi: npm run build (frontend) dan tsc (server) lolos tanpa error.
+
+---
+
+## BAB 52 — Sinkronisasi Audit Lanjutan Dasbor Penerbitan (2 Desember 2026)
+
+Sumber: perubahan *working tree* repo `dasbor-penerbitan2` pasca-commit `68ba6fb`.
+
+- **`src/context/AppContext.jsx`**: `logout()` kini memanggil `await api.auth.signOut()`, mereset `nipHistory` & `documents` di blok `finally`, serta menghapus flag `sessionStorage` (`sipena_pj_awareness_dismissed`).
+- **`src/context/AuthContext.jsx`**: `logout()` ikut menghapus `sessionStorage.removeItem('sipena_pj_awareness_dismissed')` agar pop-up notifikasi PJ kembali muncul otomatis saat login ulang.
+- **`src/components/Header.jsx`**: `handleLogout` diubah menjadi `async` dengan `await logout()` sebelum navigasi ke `/`.
+- **`server/src/controllers/uploadController.ts`**: respons error `LIMIT_FILE_SIZE` (>10 MB) pada `uploadSingle` diselaraskan ke status HTTP `413`.
+- **`src/pages/admin/manajemen/Dashboard.jsx`**: menambahkan `parseLocalDate` pada `isOverdueHelper` agar deteksi proyek terlambat aman dari perbedaan zona waktu.
+- **Verifikasi**: `npm run build` (frontend) dan `npx tsc --noEmit` (backend) lolos tanpa error.

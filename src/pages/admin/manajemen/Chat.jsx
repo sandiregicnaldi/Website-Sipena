@@ -419,7 +419,7 @@ export default function Chat() {
             fetchConversations()
         } catch (err) {
             console.error('Failed to send message:', err)
-            showAlert({ title: 'Gagal Mengirim Pesan', message: 'Gagal mengirim pesan atau lampiran. Silakan coba kembali.', type: 'error' })
+            showAlert({ title: 'Gagal Mengirim Pesan', message: err?.message || 'Gagal mengirim pesan atau lampiran. Silakan coba kembali.', type: 'error' })
         } finally {
             setSending(false)
         }

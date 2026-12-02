@@ -195,11 +195,18 @@ export function AppProvider({ children }) {
 
     const logout = useCallback(async () => {
         try {
+            await api.auth.signOut()
+        } catch (e) {
+            console.error('Logout error:', e)
+        } finally {
             setCurrentUser(null)
             setProjects([])
             setArchivedProjects([])
             setNotifications([])
-        } catch (e) { console.error(e) }
+            setNipHistory([])
+            setDocuments([])
+            sessionStorage.removeItem('sipena_pj_awareness_dismissed')
+        }
     }, [])
 
     const isSuperAdmin = currentUser?.role === 'admin'

@@ -982,7 +982,7 @@ export default function ProjectDetail() {
             console.error('Failed to send note:', e)
             showAlert({
                 title: 'Gagal Mengirim Catatan',
-                message: 'Gagal mengirim catatan atau mengunggah file. Silakan coba kembali.',
+                message: e?.message || 'Gagal mengirim catatan atau mengunggah file. Silakan coba kembali.',
                 type: 'error'
             })
         } finally {

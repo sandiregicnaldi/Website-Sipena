@@ -75,19 +75,27 @@ export default function Dashboard() {
             || project.stages[project.stages.length - 1]
     }
 
+    const parseLocalDate = (deadline) => {
+        if (!deadline) return null
+        if (typeof deadline === 'string') {
+            const clean = deadline.includes('T') ? deadline.split('T')[0] : deadline
+            const parts = clean.split('-').map(Number)
+            if (parts.length === 3 && !isNaN(parts[0]) && !isNaN(parts[1]) && !isNaN(parts[2])) {
+                return new Date(parts[0], parts[1] - 1, parts[2])
+            }
+        }
+        const d = new Date(deadline)
+        if (isNaN(d.getTime())) return null
+        return new Date(d.getFullYear(), d.getMonth(), d.getDate())
+    }
+
     const isOverdueHelper = (stage) => {
         if (!stage?.deadline || stage.status === 'done' || stage.status === 'archived') return false
         const today = new Date()
         today.setHours(0, 0, 0, 0)
-        let dl
-        if (typeof stage.deadline === 'string' && stage.deadline.includes('-') && !stage.deadline.includes('T')) {
-            const [year, month, day] = stage.deadline.split('-').map(Number)
-            dl = new Date(year, month - 1, day)
-        } else {
-            dl = new Date(stage.deadline)
-            dl.setHours(0, 0, 0, 0)
-        }
-        return today > dl
+        const dl = parseLocalDate(stage.deadline)
+        if (!dl) return false
+        return today.getTime() > dl.getTime()
     }
 
     const formatDate = (iso) => {
