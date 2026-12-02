@@ -124,7 +124,7 @@ export const AuthProvider = ({ children }) => {
       }
       const demoUser = authenticateTrialAccount(userData.email, userData.password);
       if (!demoUser) {
-        const err = new Error('Email atau kata sandi tidak sesuai. Gunakan akun trial: admin.trial@sipena.id');
+        const err = new Error('Email atau kata sandi tidak sesuai. Gunakan akun trial: admin.trial@sipena.id atau pengunjung.trial@sipena.id');
         err.status = 401;
         throw err;
       }

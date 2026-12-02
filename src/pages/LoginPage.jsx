@@ -593,34 +593,46 @@ const LoginPage = () => {
                   fontSize: '0.82rem',
                   marginBottom: '14px',
                   display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '10px',
-                  flexWrap: 'wrap',
+                  flexDirection: 'column',
+                  gap: '8px',
                 }}>
-                  <div>
-                    <div style={{ fontWeight: 700, marginBottom: '2px' }}>Mode Trial Vercel (Super Admin)</div>
-                    <div style={{ fontSize: '0.78rem', color: '#1d4ed8' }}>
-                      Email: <strong>{TRIAL_DEMO_ACCOUNTS[0].email}</strong> • Sandi: <strong>{TRIAL_DEMO_ACCOUNTS[0].password}</strong>
+                  <div style={{ fontWeight: 700 }}>Mode Trial Vercel — Pilih Akun Cepat</div>
+                  {TRIAL_DEMO_ACCOUNTS.map((acc) => (
+                    <div
+                      key={acc.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        flexWrap: 'wrap',
+                        paddingTop: '6px',
+                        borderTop: '1px solid #dbeafe',
+                      }}
+                    >
+                      <div style={{ fontSize: '0.76rem', color: '#1d4ed8', lineHeight: 1.35 }}>
+                        <strong>{acc.role === 'admin' ? 'Super Admin' : 'Pengunjung'}</strong>: {acc.email}
+                        <div style={{ color: '#475569' }}>Sandi: <strong>{acc.password}</strong></div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => fillCredentials(acc.email, acc.password)}
+                        style={{
+                          background: acc.role === 'admin' ? '#1c51a1' : '#0f766e',
+                          color: '#fff',
+                          border: 'none',
+                          borderRadius: '6px',
+                          padding: '5px 10px',
+                          fontSize: '0.74rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {acc.role === 'admin' ? 'Isi Admin' : 'Isi Pengunjung'}
+                      </button>
                     </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => fillCredentials(TRIAL_DEMO_ACCOUNTS[0].email, TRIAL_DEMO_ACCOUNTS[0].password)}
-                    style={{
-                      background: '#1c51a1',
-                      color: '#fff',
-                      border: 'none',
-                      borderRadius: '6px',
-                      padding: '6px 10px',
-                      fontSize: '0.76rem',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    Isi Akun Trial
-                  </button>
+                  ))}
                 </div>
               )}
 
