@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { createAuthClient } from "better-auth/react";
+import { isTrialDemoMode, getTrialMockResponse } from '../utils/trialDemoMode';
 
 // Tentukan URL backend berdasarkan environment
 // Di browser, gunakan window.location.origin agar otomatis melewati proxy Vite (/api) ke port backend (5001)
@@ -14,6 +15,15 @@ export const authClient = createAuthClient({
 export const api = axios.create({
     baseURL: `${BACKEND_URL}/api`,
     withCredentials: true, // WAJIB untuk mengirimkan/menerima session cookies (SSO)
+    ...(isTrialDemoMode() ? {
+        adapter: async (config) => ({
+            data: getTrialMockResponse(config.url || '', config.method || 'GET'),
+            status: 200,
+            statusText: 'OK',
+            headers: {},
+            config,
+        }),
+    } : {}),
 });
 
 // Helper functions untuk mempermudah pemanggilan

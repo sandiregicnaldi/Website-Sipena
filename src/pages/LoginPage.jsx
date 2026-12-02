@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useDialog } from '../context/DialogContext';
 import { Mail, Lock, ArrowRight, User, MapPin, Calendar, Briefcase, Building2, ChevronDown, ShieldAlert, Eye, EyeOff } from 'lucide-react';
 import CaptchaChallenge from '../components/CaptchaChallenge';
+import { isTrialDemoMode, TRIAL_DEMO_ACCOUNTS } from '../utils/trialDemoMode';
 import './LoginPage.css';
 
 // ── Shared form components ──────────────────────────────────────────────────
@@ -343,6 +344,7 @@ const LoginPage = () => {
         password: form.password,
         captchaToken: captchaData.token,
         captchaAnswer: captchaData.answer,
+        localAnswer: captchaData.localAnswer,
       });
 
       // Simpan kredensial jika fitur "Ingat saya" dicentang
@@ -580,6 +582,47 @@ const LoginPage = () => {
           {/* ── LOGIN FORM ──────────────────────────────────── */}
           {mode === 'login' && (
             <form className="login-form" onSubmit={handleLogin} method="POST" autoComplete="on">
+
+              {isTrialDemoMode() && (
+                <div style={{
+                  background: '#eff6ff',
+                  border: '1px solid #bfdbfe',
+                  color: '#1e3a8a',
+                  padding: '10px 14px',
+                  borderRadius: '8px',
+                  fontSize: '0.82rem',
+                  marginBottom: '14px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '10px',
+                  flexWrap: 'wrap',
+                }}>
+                  <div>
+                    <div style={{ fontWeight: 700, marginBottom: '2px' }}>Mode Trial Vercel (Super Admin)</div>
+                    <div style={{ fontSize: '0.78rem', color: '#1d4ed8' }}>
+                      Email: <strong>{TRIAL_DEMO_ACCOUNTS[0].email}</strong> • Sandi: <strong>{TRIAL_DEMO_ACCOUNTS[0].password}</strong>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => fillCredentials(TRIAL_DEMO_ACCOUNTS[0].email, TRIAL_DEMO_ACCOUNTS[0].password)}
+                    style={{
+                      background: '#1c51a1',
+                      color: '#fff',
+                      border: 'none',
+                      borderRadius: '6px',
+                      padding: '6px 10px',
+                      fontSize: '0.76rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    Isi Akun Trial
+                  </button>
+                </div>
+              )}
 
               {loginError && (
                 <div style={{

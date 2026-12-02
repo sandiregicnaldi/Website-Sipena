@@ -1,11 +1,23 @@
 
 import { compressImageIfNeeded } from '../utils/imageCompress';
+import { isTrialDemoMode, getTrialMockResponse, getStoredTrialUser, clearStoredTrialUser } from '../utils/trialDemoMode';
 
 // In production (Vercel), VITE_BACKEND_URL should be set to your Railway backend URL.
 // In local development, it is empty so requests fall back to the Vite proxy via '/api'.
 const API_URL = (import.meta.env.VITE_BACKEND_URL || '') + '/api';
 
 async function fetchAPI(endpoint, options = {}) {
+    if (isTrialDemoMode()) {
+        if (endpoint === '/auth/get-session') {
+            return { user: getStoredTrialUser() };
+        }
+        if (endpoint === '/auth/sign-out') {
+            clearStoredTrialUser();
+            return { success: true };
+        }
+        return getTrialMockResponse(endpoint, options.method || 'GET');
+    }
+
     const headers = {
         ...options.headers,
     };

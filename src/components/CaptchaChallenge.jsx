@@ -1,6 +1,7 @@
 import React, { useState, useEffect, forwardRef, useImperativeHandle } from 'react';
 import { RotateCw, AlertCircle } from 'lucide-react';
 import { api } from '../lib/api';
+import { isTrialDemoMode } from '../utils/trialDemoMode';
 
 /**
  * Komponen CAPTCHA Interaktif untuk Pengamanan Anti-Brute Force
@@ -19,6 +20,9 @@ const CaptchaChallenge = forwardRef(({ onVerifyChange, isError, errorMessage }, 
     }
 
     try {
+      if (isTrialDemoMode()) {
+        throw new Error('Trial demo mode uses local captcha');
+      }
       // Panggil backend API captcha jika tersedia
       const res = await api.get('/auth/captcha-new');
       if (res.data && res.data.token) {

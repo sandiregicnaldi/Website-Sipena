@@ -1,5 +1,12 @@
-import React, { createContext, useContext, useEffect } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 import { authClient, SipenaAPI, BACKEND_URL } from '../lib/api';
+import {
+  isTrialDemoMode,
+  authenticateTrialAccount,
+  getStoredTrialUser,
+  saveStoredTrialUser,
+  clearStoredTrialUser,
+} from '../utils/trialDemoMode';
 
 const SESSION_INACTIVITY_LIMIT_MS = 4 * 60 * 60 * 1000; // 4 jam batas inaktivitas
 const LAST_ACTIVE_KEY = 'sipena_last_active_at';
@@ -7,8 +14,12 @@ const LAST_ACTIVE_KEY = 'sipena_last_active_at';
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
+  const demoMode = isTrialDemoMode();
+  const [trialUser, setTrialUser] = useState(() => (demoMode ? getStoredTrialUser() : null));
+
   // Gunakan session dari Better Auth (akan otomatis membaca cookie SSO)
-  const { data: session, isPending } = authClient.useSession();
+  const { data: session, isPending: betterAuthPending } = authClient.useSession();
+  const isPending = demoMode ? false : betterAuthPending;
 
   // Pengamanan Inaktivitas Sesi: logout otomatis jika tidak aktif > 4 jam
   useEffect(() => {
@@ -68,7 +79,7 @@ export const AuthProvider = ({ children }) => {
     }
   }
 
-  const user = session?.user ? {
+  const user = demoMode ? trialUser : (session?.user ? {
     id: session.user.id,
     email: session.user.email,
     username: session.user.name,
@@ -100,9 +111,29 @@ export const AuthProvider = ({ children }) => {
     fotoProfil: session.user.image || null,
     karyaEksternal: Array.isArray(parsedKarya) ? parsedKarya : [],
     isApplicant: session.user.role === 'calon_penulis',
-  } : null;
+  } : null);
 
   const login = async (userData) => {
+    if (demoMode) {
+      if (userData.localAnswer && String(userData.captchaAnswer || '').trim() !== String(userData.localAnswer).trim()) {
+        const err = new Error('Jawaban angka CAPTCHA belum tepat. Silakan hitung ulang.');
+        err.status = 400;
+        err.isCaptchaError = true;
+        err.requiresCaptcha = true;
+        throw err;
+      }
+      const demoUser = authenticateTrialAccount(userData.email, userData.password);
+      if (!demoUser) {
+        const err = new Error('Email atau kata sandi tidak sesuai. Gunakan akun trial: admin.trial@sipena.id');
+        err.status = 401;
+        throw err;
+      }
+      saveStoredTrialUser(demoUser);
+      setTrialUser(demoUser);
+      localStorage.setItem(LAST_ACTIVE_KEY, String(Date.now()));
+      return demoUser;
+    }
+
     try {
       const res = await fetch(`${BACKEND_URL}/api/auth/sign-in/email`, {
         method: 'POST',
@@ -167,6 +198,12 @@ export const AuthProvider = ({ children }) => {
   };
 
   const updateProfile = async (profileData) => {
+    if (demoMode) {
+      const updated = { ...(trialUser || {}), ...profileData };
+      saveStoredTrialUser(updated);
+      setTrialUser(updated);
+      return;
+    }
     try {
       let finalImageUrl = profileData.fotoProfil || profileData.image;
 
@@ -230,6 +267,12 @@ export const AuthProvider = ({ children }) => {
   const logout = async (redirectPath = '/') => {
     localStorage.removeItem(LAST_ACTIVE_KEY);
     sessionStorage.removeItem('sipena_pj_awareness_dismissed');
+    if (demoMode) {
+      clearStoredTrialUser();
+      setTrialUser(null);
+      window.location.href = redirectPath;
+      return;
+    }
     await authClient.signOut();
     window.location.href = redirectPath; // Refresh state
   };
