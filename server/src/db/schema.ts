@@ -122,6 +122,12 @@ export const stages = pgTable("stages", {
     revisedAt: timestamp("revised_at"),     // Timestamp saat revisi terakhir diminta
     reviewerId: text("reviewer_id").references(() => users.id), // Admin yang menyetujui tahapan ini
     proposalStatus: text("proposal_status"), // 'pending', 'accepted', 'rejected'
+    checklist: jsonb("checklist").$type<{ id: string, text: string, checked: boolean, checkedBy?: string, checkedByName?: string, checkedAt?: string }[]>().default([]),
+    pageCount: integer("page_count"), // Jumlah halaman yang dikerjakan khusus pada tahap ini (Penyuntingan, Tata Letak, Terjemahan)
+    perPageScore: doublePrecision("per_page_score"), // Aturan skor per kelipatan halaman (snapshot/override)
+    pageMultiplier: integer("page_multiplier"), // Kelipatan halaman (misal 10 halaman)
+    scoreRuleUnlocked: boolean("score_rule_unlocked").default(false), // Status buka kunci aturan skor
+    scoreRuleUnlockReason: text("score_rule_unlock_reason"), // Alasan terakhir membuka kunci aturan skor
     metadata: jsonb("metadata").$type<Record<string, any>>().default({}), // Output data khusus tahapan (NIP, ISBN, Cover PNG, Dummy PDF, dll)
 });
 

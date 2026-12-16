@@ -51,6 +51,7 @@ export default function Dashboard() {
     const [rankingsLoading, setRankingsLoading] = useState(true)
     const [selectedRankDetail, setSelectedRankDetail] = useState(null)
     const [showPjAlertModal, setShowPjAlertModal] = useState(false)
+    const [pjAlertInitialTab, setPjAlertInitialTab] = useState(null)
 
     const now = new Date()
     // null = Semua Bulan; angka 0-11 = bulan spesifik (0-indexed)
@@ -218,6 +219,7 @@ export default function Dashboard() {
         if (urgentCount > 0) {
             const alreadyDismissed = sessionStorage.getItem('sipena_pj_awareness_dismissed') === 'true'
             if (!alreadyDismissed) {
+                setPjAlertInitialTab(null)
                 setShowPjAlertModal(true)
             }
         }
@@ -371,7 +373,7 @@ export default function Dashboard() {
             {/* Banner Peringatan Tindakan Khusus PJ */}
             {urgentCount > 0 && (
                 <div 
-                    onClick={() => setShowPjAlertModal(true)}
+                    onClick={() => { setPjAlertInitialTab(null); setShowPjAlertModal(true); }}
                     className="bg-gradient-to-r from-[#1c51a1] via-[#163d7a] to-[#0f2b5c] text-white p-4 px-5 rounded-xl shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer hover:shadow-lg transition-all border border-blue-900/30"
                 >
                     <div className="flex items-center gap-3.5">
@@ -399,7 +401,7 @@ export default function Dashboard() {
                     <div className="flex items-center gap-2 self-end sm:self-center">
                         <button 
                             type="button"
-                            onClick={(e) => { e.stopPropagation(); setShowPjAlertModal(true); }}
+                            onClick={(e) => { e.stopPropagation(); setPjAlertInitialTab(null); setShowPjAlertModal(true); }}
                             className="px-4 py-2 bg-white text-[#1c51a1] hover:bg-blue-50 font-extrabold text-xs rounded-lg shadow-sm flex items-center gap-1.5 transition-all whitespace-nowrap"
                         >
                             <span>Buka Notifikasi Tindakan</span>
@@ -421,6 +423,8 @@ export default function Dashboard() {
                         }}
                         onClick={() => {
                             if (stat.isActionable && stat.list.length > 0) {
+                                const tabMap = { review: 'reviews', revision: 'revisions', proposal: 'proposals' };
+                                setPjAlertInitialTab(tabMap[stat.key] || null);
                                 setShowPjAlertModal(true);
                             }
                             setExpandedStat(prev => prev === stat.key ? null : stat.key);
@@ -1013,6 +1017,7 @@ export default function Dashboard() {
                 revisions={revisionForUser}
                 proposals={pendingProposals}
                 reviews={reviewPending}
+                initialTab={pjAlertInitialTab}
                 currentUser={currentUser}
                 navigate={navigate}
             />

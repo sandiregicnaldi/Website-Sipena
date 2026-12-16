@@ -348,7 +348,7 @@ export default function ProjectNew() {
             workflow: catObj?.workflow || 'parallel',
             singlePJ: catObj?.singlePJ || false,
             gdriveLink,
-            pageCount: isTerbitan ? Number(pageCount) || 0 : 0,
+            pageCount: 0,
             score: isFlexibleCategory ? projectStages.reduce((sum, s) => sum + (Number(s.score) || 0), 0) : 0,
             createdBy: currentUser?.id || null,
             assignMode: finalAssignMode,
@@ -525,22 +525,6 @@ export default function ProjectNew() {
                                 </select>
                             </div>
                         </div>
-
-                        {isTerbitan && (
-                            <div>
-                                <label className="block text-[11px] font-bold text-slate-500 mb-1.5">Jumlah Halaman Buku (Naskah) *</label>
-                                <input
-                                    type="number"
-                                    value={pageCount}
-                                    onChange={e => setPageCount(e.target.value)}
-                                    placeholder="Contoh: 150"
-                                    min="1"
-                                    className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-lg text-sm text-slate-900 focus:outline-none focus:border-[#1c51a1] focus:ring-1 focus:ring-[#1c51a1] transition-all"
-                                    required
-                                />
-                                <p className="text-[10px] text-slate-400 mt-1">Digunakan untuk menghitung poin produktivitas tahapan (Penyuntingan & Tata Letak).</p>
-                            </div>
-                        )}
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                             <div>

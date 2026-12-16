@@ -3,6 +3,7 @@ import { db } from "../db";
 import { appSettings } from "../db/schema";
 import { eq } from "drizzle-orm";
 import { CATEGORIES } from "../data/categories";
+import { buildDefaultChecklistItems } from "../data/defaultChecklists";
 import { getStageDeadlines, saveStageDeadlines, DEFAULT_STAGE_DEADLINES } from "../services/autoAssignService";
 
 
@@ -20,27 +21,51 @@ export class SettingsController {
             if (row) {
                 const stored = row.value as any;
 
-                // ── Auto-migrasi: tambahkan field score jika belum ada di data lama ──
+                // ── Auto-migrasi: tambahkan field score & checklistItems awal jika belum ada di data lama ──
                 let needsMigration = false;
-                const migrated = { ...stored };
+                const migrated = JSON.parse(JSON.stringify(stored));
                 for (const catKey of Object.keys(migrated)) {
                     const cat = migrated[catKey];
                     if (Array.isArray(cat.stages)) {
                         const patchedStages = cat.stages.map((s: any) => {
-                            if (s.score === undefined) {
+                            let next = s;
+                            if (next.score === undefined) {
                                 needsMigration = true;
-                                return { ...s, score: 0 };
+                                next = { ...next, score: 0 };
                             }
-                            return s;
+                            if ((catKey === 'terbitan' || catKey === 'medsos') && next.checklistItems === undefined) {
+                                const defaultItems = buildDefaultChecklistItems(next.id, next.label);
+                                if (defaultItems) {
+                                    needsMigration = true;
+                                    next = { ...next, checklistItems: defaultItems };
+                                }
+                            }
+                            return next;
                         });
-                        if (needsMigration) {
-                            migrated[catKey] = { ...cat, stages: patchedStages };
+                        migrated[catKey] = { ...cat, stages: patchedStages };
+                    }
+                    if (catKey === 'terbitan') {
+                        if (!cat.typeStages) {
+                            needsMigration = true;
+                            migrated[catKey].typeStages = JSON.parse(JSON.stringify((CATEGORIES as any).terbitan.typeStages));
+                        }
+                        if (Array.isArray(migrated[catKey].typeStages?.terjemahan)) {
+                            migrated[catKey].typeStages.terjemahan = migrated[catKey].typeStages.terjemahan.map((s: any) => {
+                                if (s.checklistItems === undefined) {
+                                    const defaultItems = buildDefaultChecklistItems(s.id, s.label);
+                                    if (defaultItems) {
+                                        needsMigration = true;
+                                        return { ...s, checklistItems: defaultItems };
+                                    }
+                                }
+                                return s;
+                            });
                         }
                     }
                 }
 
                 if (needsMigration) {
-                    console.log("[settings] Auto-migrating categories: adding missing score fields");
+                    console.log("[settings] Auto-migrating categories: adding missing score/checklistItems fields");
                     await db
                         .insert(appSettings)
                         .values({ key: "categories", value: migrated as any, updatedAt: new Date() })
@@ -54,13 +79,28 @@ export class SettingsController {
                 return res.json(stored);
             }
 
-            // Belum ada di DB → seed dari hardcode dan simpan
+            // Belum ada di DB → seed dari CATEGORIES + checklist awal dan simpan
+            const seeded: any = JSON.parse(JSON.stringify(CATEGORIES));
+            for (const catKey of ['terbitan', 'medsos']) {
+                if (Array.isArray(seeded[catKey]?.stages)) {
+                    seeded[catKey].stages = seeded[catKey].stages.map((s: any) => ({
+                        ...s,
+                        checklistItems: buildDefaultChecklistItems(s.id, s.label) || [],
+                    }));
+                }
+            }
+            if (Array.isArray(seeded.terbitan?.typeStages?.terjemahan)) {
+                seeded.terbitan.typeStages.terjemahan = seeded.terbitan.typeStages.terjemahan.map((s: any) => ({
+                    ...s,
+                    checklistItems: buildDefaultChecklistItems(s.id, s.label) || [],
+                }));
+            }
             await db.insert(appSettings).values({
                 key: "categories",
-                value: CATEGORIES as any,
+                value: seeded,
             });
 
-            return res.json(CATEGORIES);
+            return res.json(seeded);
         } catch (e: any) {
             console.error("SettingsController.getCategories error:", e);
             res.status(500).json({ error: e.message });

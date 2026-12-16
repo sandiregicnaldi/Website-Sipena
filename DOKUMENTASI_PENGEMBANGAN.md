@@ -55,6 +55,10 @@
 48. [Migrasi Masal Opsi 2 (7.219 Akun Member/Pembaca) & Dukungan Dual-Hash Password (SHA-1 vs Scrypt)](#bab-48-migrasi-masal-opsi-2-7219-akun-memberpembaca--dukungan-dual-hash-password-sha-1-vs-scrypt)
 49. [Perbaikan Akurasi Penampilan Buku Karya Penulis (Eliminasi Substring Collisions & Relasi Presisi)](#bab-49-perbaikan-akurasi-penampilan-buku-karya-penulis-eliminasi-substring-collisions--relasi-presisi)
 50. [Penyelarasan Paritas Fitur Manajemen: Kolaborator Tanpa Batas, Pembagian Poin Rata, Otoritas PJ, & Pengurutan Antrean Review](#bab-50-penyelarasan-paritas-fitur-manajemen-kolaborator-tanpa-batas-pembagian-poin-rata-otoritas-pj--pengurutan-antrean-review)
+51. [Sinkronisasi Audit Fitur Dasbor Penerbitan (30 November 2026)](#bab-51--sinkronisasi-audit-fitur-dasbor-penerbitan-30-november-2026)
+52. [Sinkronisasi Audit Lanjutan Dasbor Penerbitan (2 Desember 2026)](#bab-52--sinkronisasi-audit-lanjutan-dasbor-penerbitan-2-desember-2026)
+53. [Alur Mandiri Terbitan & Medsos, Checklist Poin Krusial Kustom, Revisi Gatekeeper, & Perbaikan Poin Reviewer (9 Desember 2026)](#bab-53-alur-mandiri-terbitan--medsos-checklist-poin-krusial-kustom-revisi-gatekeeper--perbaikan-poin-reviewer-9-desember-2026)
+54. [Jumlah Halaman Per-Tahapan, Aturan Skor Terkunci, Perlindungan Skor Historis, & Log Perolehan Skor (16 Desember 2026)](#bab-54-jumlah-halaman-per-tahapan-aturan-skor-terkunci-perlindungan-skor-historis--log-perolehan-skor-16-desember-2026)
 
 ---
 
@@ -2834,3 +2838,48 @@ Sumber: perubahan *working tree* repo `dasbor-penerbitan2` pasca-commit `68ba6fb
 - **`server/src/controllers/uploadController.ts`**: respons error `LIMIT_FILE_SIZE` (>10 MB) pada `uploadSingle` diselaraskan ke status HTTP `413`.
 - **`src/pages/admin/manajemen/Dashboard.jsx`**: menambahkan `parseLocalDate` pada `isOverdueHelper` agar deteksi proyek terlambat aman dari perbedaan zona waktu.
 - **Verifikasi**: `npm run build` (frontend) dan `npx tsc --noEmit` (backend) lolos tanpa error.
+
+---
+
+## BAB 53: Alur Mandiri Terbitan & Medsos, Checklist Poin Krusial Kustom, Revisi Gatekeeper, & Perbaikan Poin Reviewer (9 Desember 2026)
+
+Sumber: repo `dasbor-penerbitan2` commit `c9c6afa`, `7f50bcd`, & `69dca6d`.
+
+### A. Ringkasan Perubahan
+1. **Alur Mandiri (*Self-Complete*) Kategori Terbitan & Media Sosial:**
+   - PJ / Kolaborator kini dapat langsung menyelesaikan tahapan (`status: 'done'`) tanpa gerbang approval admin reviewer (khusus *Tata Letak Naskah* tetap melalui usulan ke PJ Penyuntingan, lalu langsung selesai saat diterima).
+   - Validasi ketat di backend & frontend: wajib menyimpan **Link Hasil Kerja**, mencentang seluruh **Checklist Poin Krusial**, dan tidak ada tahapan sebelumnya yang masih berstatus `revision` untuk tahap gatekeeper.
+2. **Checklist Poin Krusial Kustom & Auto-Migrasi:**
+   - Menambahkan kolom `checklist` (`JSONB`) pada tabel `stages` (`schema.ts` & auto-migrasi di `server/src/index.ts`).
+   - Menambahkan data master default checklist di `server/src/data/defaultChecklists.ts` serta auto-migrasi di `settingsController.ts` dan snapshot otomatis saat membuat/menduplikasi proyek di `projectService.ts`.
+   - Menambahkan komponen `ChecklistItemsEditor` di `src/pages/admin/manajemen/Settings.jsx` dan panel checklist interaktif lengkap dengan modal konfirmasi di `src/pages/admin/manajemen/ProjectDetail.jsx` (dengan *fallback* ke master pengaturan untuk proyek lama).
+3. **Revisi Lintas-Tahap oleh Gatekeeper (*Kendali Kualitas* & *Tinjauan Konten*):**
+   - Menambahkan endpoint `POST /api/stages/:id/send-revision` (`StageController.sendRevisionFromQc`) dan modal revisi lintas-tahap di `ProjectDetail.jsx` beserta notifikasi Telegram & audit log.
+   - Saat tahap revisi selesai kembali, sistem otomatis mengirim notifikasi ke PJ *Kendali Kualitas* / *Tinjauan Konten*.
+4. **Perbaikan Poin Bonus Reviewer & Tab Awal Modal Notifikasi PJ:**
+   - Pada `rankingsController.ts`, Admin dan *self-review* tidak lagi mendapat poin bonus review; pengecekan 3 poin review *Tata Letak Naskah* disempurnakan.
+   - Menambahkan prop `initialTab` pada `PjActionAlertModal.jsx` & `Dashboard.jsx` agar klik kartu metrik langsung membuka tab yang sesuai.
+
+---
+
+## BAB 54: Jumlah Halaman Per-Tahapan, Aturan Skor Terkunci, Perlindungan Skor Historis, & Log Perolehan Skor (16 Desember 2026)
+
+Sumber: repo `dasbor-penerbitan2` commit `79f6b33` & perubahan *working tree* terbaru.
+
+### A. Ringkasan Perubahan
+1. **Input Jumlah Halaman Per-Tahapan & Aturan Skor Terkunci:**
+   - Menambahkan 5 kolom pada tabel `stages` (`page_count`, `per_page_score`, `page_multiplier`, `score_rule_unlocked`, `score_rule_unlock_reason`) di `server/src/db/schema.ts`, `stageService.ts`, serta auto-migrasi di `server/src/index.ts`.
+   - Menghapus input `pageCount` tingkat proyek di `ProjectNew.jsx`; kini jumlah halaman diisi langsung per-tahapan (*Penyuntingan*, *Tata Letak Naskah*, *Terjemahkan*, *Penyuntingan Naskah Terjemahan*) melalui panel **Halaman Dikerjakan & Aturan Skor** di `ProjectDetail.jsx`.
+   - Aturan skor per halaman terkunci secara *default*. Membuka kunci wajib menyertakan alasan melalui endpoint `POST /api/stages/:id/unlock-score-rule` (`StageController.unlockScoreRule`), yang otomatis mencatat `[BUKA KUNCI ATURAN SKOR]` ke Catatan Proyek, mengirim pesan Chat Personal ke seluruh Admin & Reviewer aktif, serta merekam *audit log*, lalu mengunci kembali otomatis setelah disimpan.
+2. **Perlindungan Skor Historis & Aktivasi Tahapan Otomatis di Backend:**
+   - `ProjectService.updateProject` & `syncActiveProjectsToMaster` kini melindungi tahapan berstatus `done`, `archived`, `review`, serta tahapan yang sudah memiliki `pageCount` / `perPageScore` sendiri dari penimpaan.
+   - `StageService.autoActivateStages` otomatis menghitung dan mengisi `deadline` hari kerja saat mengaktifkan tahapan berikutnya, sehingga `ProjectDetail.jsx` menyerahkan aktivasi tahap berikutnya ke backend (menghindari galat `403 Forbidden` antar-PJ).
+   - Reset `proposalStatus: null` saat tahap dikembalikan ke revisi.
+3. **Peningkatan Halaman Log Aktivitas (`Bantuan.jsx` & `logController.ts`):**
+   - Menambahkan **Tab 5: ⭐ Log Perolehan Skor** (`type=scores`) dengan informasi PJ, kolaborator, jumlah halaman, perolehan skor, ekspor Excel/PDF, dan modal **Koreksi Poin** khusus Admin.
+   - Menambahkan pencarian global (`searchQuery`), paginasi nyata (`10/15/25/50` baris/halaman), *sticky table header*, auto-apply filter tanggal, perbaikan zona waktu WIB (`+07:00`), serta perbaikan variabel `filteredLogs` pada `TabRevisi` dan `TabPersetujuan`.
+
+### B. Verifikasi Build
+- **Backend TypeScript** (`tsc -p server/tsconfig.json --noEmit`): Lulus tanpa galat (`0 errors`).
+- **Frontend Vite** (`npm run build`): Lulus tanpa galat (`exit code 0`).
+

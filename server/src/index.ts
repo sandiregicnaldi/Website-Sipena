@@ -307,6 +307,17 @@ async function runMigrations() {
         console.warn("[migration] reviewer_id column skipped:", (e as Error).message);
     }
     try {
+        await db.execute(`ALTER TABLE stages ADD COLUMN IF NOT EXISTS checklist JSONB DEFAULT '[]'::jsonb`);
+        await db.execute(`ALTER TABLE stages ADD COLUMN IF NOT EXISTS page_count INTEGER`);
+        await db.execute(`ALTER TABLE stages ADD COLUMN IF NOT EXISTS per_page_score DOUBLE PRECISION`);
+        await db.execute(`ALTER TABLE stages ADD COLUMN IF NOT EXISTS page_multiplier INTEGER`);
+        await db.execute(`ALTER TABLE stages ADD COLUMN IF NOT EXISTS score_rule_unlocked BOOLEAN DEFAULT false`);
+        await db.execute(`ALTER TABLE stages ADD COLUMN IF NOT EXISTS score_rule_unlock_reason TEXT`);
+        console.log("[migration] stages.checklist and score rule columns ensured");
+    } catch (e) {
+        console.warn("[migration] checklist/score rule columns skipped:", (e as Error).message);
+    }
+    try {
         await db.execute(`
             CREATE TABLE IF NOT EXISTS audit_log (
                 id UUID DEFAULT gen_random_uuid() PRIMARY KEY,

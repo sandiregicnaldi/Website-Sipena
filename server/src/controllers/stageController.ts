@@ -2,7 +2,7 @@
 import { Request, Response } from "express";
 import { StageService } from "../services/stageService";
 import { db } from "../db";
-import { stages, projects, users, appSettings, auditLogs, notifications, books } from "../db/schema";
+import { stages, projects, users, appSettings, auditLogs, notifications, books, chatConversations, chatParticipants, chatMessages } from "../db/schema";
 import { eq, and, asc, desc, or, like, sql } from "drizzle-orm";
 import { CATEGORIES } from "../data/categories";
 import { z } from "zod";
@@ -26,8 +26,25 @@ const updateStageSchema = z.object({
     score: z.number().min(0).optional(),
     proposalStatus: z.enum(['pending', 'accepted', 'rejected']).nullable().optional(),
     submittedAt: z.string().nullable().optional(),
+    checklist: z.array(z.object({
+        id: z.string(),
+        text: z.string(),
+        checked: z.boolean(),
+        checkedBy: z.string().optional(),
+        checkedByName: z.string().optional(),
+        checkedAt: z.string().optional(),
+    })).optional(),
+    pageCount: z.number().int().min(0).nullable().optional(),
+    perPageScore: z.number().min(0).optional(),
+    pageMultiplier: z.number().int().min(1).optional(),
+    scoreRuleUnlocked: z.boolean().optional(),
     metadata: z.record(z.any()).optional(),
 });
+
+function isPerPageStageLabel(label?: string | null) {
+    return ['penyuntingan', 'tata letak naskah', 'terjemahkan', 'penyuntingan naskah terjemahan']
+        .includes((label || '').trim().toLowerCase());
+}
 
 const addNoteSchema = z.object({
     from: z.string(),
@@ -104,9 +121,19 @@ export const StageController = {
                         }
                     }
 
-                    // Non-admin can only update: progress, resultLink, status (to 'review', 'active', or 'archived'), label
-                    if (data.status && data.status !== 'review' && data.status !== 'active' && data.status !== 'archived') {
+                    // Untuk Terbitan & Medsos: PJ / Kolaborator bisa langsung menyelesaikan tahapan ('done')
+                    const isSelfCompleteCategory = ['terbitan', 'medsos'].includes((stageProjectAuth?.category || '').toLowerCase());
+                    const allowedStatuses = isSelfCompleteCategory
+                        ? ['review', 'active', 'archived', 'done']
+                        : ['review', 'active', 'archived'];
+
+                    if (data.status && !allowedStatuses.includes(data.status)) {
                         return res.status(403).json({ error: "Forbidden: Status tidak diizinkan untuk diubah oleh user" });
+                    }
+                } else {
+                    // PJ Penyuntingan sebagai reviewer Tata Letak: boleh set 'done', 'revision', atau 'active'
+                    if (data.status && !['done', 'revision', 'active', 'review'].includes(data.status)) {
+                        return res.status(403).json({ error: "Forbidden: Status tidak diizinkan untuk reviewer tata letak" });
                     }
                 }
 
@@ -179,11 +206,121 @@ export const StageController = {
             if (data.notes) updateData.notes = data.notes;
             if (data.score !== undefined) updateData.score = data.score;
             if (data.proposalStatus !== undefined) updateData.proposalStatus = data.proposalStatus;
+            if (data.pageCount !== undefined) updateData.pageCount = data.pageCount;
+
+            // Perubahan aturan skor per halaman (perPageScore / pageMultiplier)
+            if (data.perPageScore !== undefined || data.pageMultiplier !== undefined) {
+                if (!isAdmin && !(existingStage as any).scoreRuleUnlocked) {
+                    return res.status(403).json({ error: "Aturan skor masih terkunci. Isi alasan buka kunci terlebih dahulu." });
+                }
+                if (data.perPageScore !== undefined) updateData.perPageScore = data.perPageScore;
+                if (data.pageMultiplier !== undefined) updateData.pageMultiplier = data.pageMultiplier;
+                // Otomatis mengunci kembali setelah aturan skor disimpan
+                updateData.scoreRuleUnlocked = false;
+            } else if (data.scoreRuleUnlocked !== undefined && isAdmin) {
+                updateData.scoreRuleUnlocked = data.scoreRuleUnlocked;
+            }
+
+            // Hitung ulang skor otomatis jika pageCount / perPageScore / pageMultiplier berubah pada tahap per-halaman
+            const isPrelimFlag = existingStage.label?.trim().toLowerCase() === 'tata letak naskah' &&
+                ((data as any).isPrelimOnly === true || (data as any).meta?.isPrelimOnly === true || (data.score === undefined && Number(existingStage.score) === 5 && data.pageCount === undefined));
+            if ((data.pageCount !== undefined || data.perPageScore !== undefined || data.pageMultiplier !== undefined) && isPerPageStageLabel(existingStage.label) && !isPrelimFlag) {
+                const effPageCount = data.pageCount !== undefined ? Number(data.pageCount || 0) : Number((existingStage as any).pageCount || 0);
+                let effPerPage = updateData.perPageScore !== undefined ? Number(updateData.perPageScore) : ((existingStage as any).perPageScore !== null && (existingStage as any).perPageScore !== undefined ? Number((existingStage as any).perPageScore) : null);
+                let effMult = updateData.pageMultiplier !== undefined ? Number(updateData.pageMultiplier) : ((existingStage as any).pageMultiplier ? Number((existingStage as any).pageMultiplier) : null);
+
+                if (effPerPage === null || effMult === null) {
+                    const stgProj = await db.query.projects.findFirst({
+                        where: eq(projects.id, existingStage.projectId),
+                        columns: { category: true, type: true },
+                    });
+                    let categoriesMap: Record<string, any> = CATEGORIES;
+                    const settingsRow = await db.query.appSettings.findFirst({
+                        where: sql`${appSettings.key} = 'categories'`,
+                    });
+                    if (settingsRow?.value) categoriesMap = settingsRow.value as Record<string, any>;
+                    const catKey = stgProj?.category?.toLowerCase() || 'terbitan';
+                    const typeKey = stgProj?.type || '';
+                    const masterStages: any[] = [
+                        ...(categoriesMap?.[catKey]?.typeStages?.[typeKey] || []),
+                        ...(categoriesMap?.[catKey]?.stages || [])
+                    ];
+                    const ms = masterStages.find((m: any) => m.label?.trim().toLowerCase() === existingStage.label?.trim().toLowerCase());
+                    if (effPerPage === null) effPerPage = Number(ms?.perPageScore || 0);
+                    if (effMult === null) effMult = Number(ms?.pageMultiplier || 10) || 10;
+                }
+
+                if (effPageCount > 0 && effPerPage > 0) {
+                    updateData.score = Math.round((effPageCount / (effMult || 10)) * effPerPage * 100) / 100;
+                } else if (data.pageCount === 0 || data.pageCount === null) {
+                    updateData.score = 0;
+                }
+            }
+            if (data.checklist !== undefined) {
+                const prevChecklist = Array.isArray((existingStage as any).checklist) ? (existingStage as any).checklist : [];
+                const prevMap = new Map(prevChecklist.map((c: any) => [c.id, c]));
+                updateData.checklist = data.checklist.map((item) => {
+                    const prevItem: any = prevMap.get(item.id);
+                    if (item.checked) {
+                        return {
+                            ...item,
+                            checkedBy: item.checkedBy || prevItem?.checkedBy || userId || undefined,
+                            checkedByName: item.checkedByName || prevItem?.checkedByName || req.user?.name || 'PJ',
+                            checkedAt: item.checkedAt || prevItem?.checkedAt || new Date().toISOString(),
+                        };
+                    }
+                    return { id: item.id, text: item.text, checked: false };
+                });
+            }
             if (data.metadata !== undefined) {
                 updateData.metadata = {
                     ...((existingStage.metadata as any) || {}),
                     ...data.metadata
                 };
+            }
+
+            // Validasi penyelesaian tahapan untuk Terbitan & Medsos
+            if (data.status === 'done' && existingStage.status !== 'done') {
+                const stageProject = await db.query.projects.findFirst({
+                    where: eq(projects.id, existingStage.projectId),
+                    columns: { id: true, category: true, title: true },
+                });
+                const isSelfCompleteCat = ['terbitan', 'medsos'].includes((stageProject?.category || '').toLowerCase());
+                if (isSelfCompleteCat) {
+                    const finalLink = (data.resultLink ?? existingStage.resultLink ?? '').trim();
+                    if (!finalLink) {
+                        return res.status(400).json({ error: "Wajib mengisi Link Hasil Kerja sebelum menyelesaikan tahapan!" });
+                    }
+                    const effectiveChecklist = updateData.checklist !== undefined
+                        ? updateData.checklist
+                        : (Array.isArray((existingStage as any).checklist) ? (existingStage as any).checklist : []);
+                    if (effectiveChecklist.length > 0 && effectiveChecklist.some((c: any) => !c.checked)) {
+                        return res.status(400).json({ error: "Harap centang dan konfirmasi semua poin checklist krusial sebelum menyelesaikan tahapan!" });
+                    }
+                    if (isPerPageStageLabel(existingStage.label) && (stageProject?.category || '').toLowerCase() === 'terbitan') {
+                        const effScore = updateData.score !== undefined ? Number(updateData.score) : Number(existingStage.score || 0);
+                        const isPrelimDone = existingStage.label?.trim().toLowerCase() === 'tata letak naskah' && effScore === 5;
+                        const effPages = updateData.pageCount !== undefined ? Number(updateData.pageCount || 0) : Number((existingStage as any).pageCount || 0);
+                        if (!isPrelimDone && effPages <= 0) {
+                            return res.status(400).json({ error: "Wajib mengisi Jumlah Halaman yang dikerjakan sebelum menyelesaikan tahapan!" });
+                        }
+                    }
+                    const normStageLabel = existingStage.label?.trim().toLowerCase() || '';
+                    if (normStageLabel === 'kendali kualitas' || normStageLabel === 'tinjauan konten') {
+                        const allSiblingStages = await db.query.stages.findMany({
+                            where: eq(stages.projectId, existingStage.projectId),
+                        });
+                        const pendingRev = allSiblingStages.find(s => s.order < existingStage.order && s.status === 'revision');
+                        if (pendingRev) {
+                            return res.status(400).json({
+                                error: `Tahap "${pendingRev.label}" masih dalam status revisi dan belum diselesaikan.`
+                            });
+                        }
+                    }
+                    if (updateData.progress === undefined) {
+                        updateData.progress = 100;
+                    }
+                }
             }
 
             // --- PRELIM SAJA: Jika Tata Letak Naskah & isPrelimOnly ---
@@ -252,24 +389,26 @@ export const StageController = {
                         updateData.submittedAt = updateData.approvedAt || new Date();
                     }
                 }
-                // Simpan siapa yang approve (admin reviewer atau PJ penyuntingan)
+                // Simpan siapa yang approve (khusus PJ Penyuntingan untuk Tata Letak, atau reviewer kategori non-Terbitan/Medsos)
+                const stageProjectForRev = await db.query.projects.findFirst({
+                    where: eq(projects.id, existingStage.projectId),
+                    columns: { id: true, category: true },
+                });
+                const isSelfCompleteProj = ['terbitan', 'medsos'].includes((stageProjectForRev?.category || '').toLowerCase());
+
                 let isTataLetakReviewerObj = false;
-                if (!isAdmin && existingStage.label?.trim().toLowerCase() === 'tata letak naskah') {
-                    const stageProject = await db.query.projects.findFirst({
-                        where: eq(projects.id, existingStage.projectId),
-                        columns: { id: true, category: true },
+                if (existingStage.label?.trim().toLowerCase() === 'tata letak naskah' && stageProjectForRev?.category === 'terbitan') {
+                    const suntingStage = await db.query.stages.findFirst({
+                        where: sql`${stages.projectId} = ${existingStage.projectId} AND LOWER(TRIM(${stages.label})) = 'penyuntingan'`
                     });
-                    if (stageProject?.category === 'terbitan') {
-                        const suntingStage = await db.query.stages.findFirst({
-                            where: sql`${stages.projectId} = ${existingStage.projectId} AND LOWER(TRIM(${stages.label})) = 'penyuntingan'`
-                        });
-                        if (suntingStage && suntingStage.pjId === userId) {
-                            isTataLetakReviewerObj = true;
-                        }
+                    if (suntingStage && suntingStage.pjId === userId && userId !== existingStage.pjId) {
+                        isTataLetakReviewerObj = true;
                     }
                 }
 
-                if (isAdmin || isTataLetakReviewerObj) {
+                if (isTataLetakReviewerObj) {
+                    updateData.reviewerId = userId;
+                } else if (!isSelfCompleteProj && isAdmin && userId !== existingStage.pjId) {
                     updateData.reviewerId = userId;
                 }
             }
@@ -280,7 +419,7 @@ export const StageController = {
                 try {
                     const approvalProject = await db.query.projects.findFirst({
                         where: eq(projects.id, existingStage.projectId),
-                        columns: { id: true, category: true, pageCount: true },
+                        columns: { id: true, category: true, type: true, pageCount: true },
                     });
                     if (approvalProject) {
                         let categoriesMap: Record<string, any> = CATEGORIES;
@@ -291,16 +430,28 @@ export const StageController = {
                             categoriesMap = settingsRow.value as Record<string, any>;
                         }
                         const catKey = approvalProject.category?.toLowerCase() || 'lainnya';
-                        const masterStages: any[] = categoriesMap?.[catKey]?.stages || [];
+                        const typeKey = approvalProject.type || '';
+                        const masterStages: any[] = [
+                            ...(categoriesMap?.[catKey]?.typeStages?.[typeKey] || []),
+                            ...(categoriesMap?.[catKey]?.stages || [])
+                        ];
                         const ms = masterStages.find((m: any) =>
                             m.label?.trim().toLowerCase() === existingStage.label?.trim().toLowerCase()
                         );
                         if (ms) {
                             let autoScore = 0;
-                            const pc = Number(approvalProject.pageCount) || 0;
-                            if (ms.perPageScore && Number(ms.perPageScore) > 0 && pc > 0) {
-                                const multiplier = Number(ms.pageMultiplier) || 10;
-                                autoScore = Math.round((pc / multiplier) * Number(ms.perPageScore) * 100) / 100;
+                            const stgPc = (existingStage as any).pageCount;
+                            const pc = (stgPc !== null && stgPc !== undefined && Number(stgPc) > 0)
+                                ? Number(stgPc)
+                                : (Number(approvalProject.pageCount) || 0);
+                            const effPerPage = ((existingStage as any).perPageScore !== null && (existingStage as any).perPageScore !== undefined)
+                                ? Number((existingStage as any).perPageScore)
+                                : Number(ms.perPageScore || 0);
+                            const effMultiplier = (existingStage as any).pageMultiplier
+                                ? Number((existingStage as any).pageMultiplier)
+                                : (Number(ms.pageMultiplier) || 10);
+                            if (effPerPage > 0 && pc > 0) {
+                                autoScore = Math.round((pc / effMultiplier) * effPerPage * 100) / 100;
                             } else if (ms.score !== undefined) {
                                 autoScore = Number(ms.score) || 0;
                             }
@@ -317,6 +468,30 @@ export const StageController = {
 
             const stage = await StageService.updateStage(stageId, updateData);
             res.json(stage);
+
+            // Jika tahapan yang sebelumnya berstatus 'revision' kini selesai ('done'), beritahu Kendali Kualitas / Tinjauan Konten jika sudah aktif
+            if (data.status === 'done' && existingStage.status === 'revision') {
+                try {
+                    const siblingStages = await db.query.stages.findMany({
+                        where: eq(stages.projectId, existingStage.projectId),
+                    });
+                    const gatekeeper = siblingStages.find((s: any) => {
+                        const lbl = s.label?.trim().toLowerCase() || '';
+                        return (lbl === 'kendali kualitas' || lbl === 'tinjauan konten') && s.status === 'active';
+                    });
+                    if (gatekeeper && gatekeeper.pjId) {
+                        await db.insert(notifications).values({
+                            userId: gatekeeper.pjId,
+                            type: 'info',
+                            title: 'Revisi Telah Diselesaikan',
+                            message: `Revisi pada tahap "${existingStage.label}" telah diselesaikan. Silakan periksa kembali di tahap "${gatekeeper.label}".`,
+                            projectId: existingStage.projectId,
+                        });
+                    }
+                } catch (notifErr) {
+                    console.error('[StageController.update] gatekeeper notify error:', notifErr);
+                }
+            }
 
             // Jika tahapan Desain Sampul diupdate coverUrl-nya, sinkronkan ke katalog buku (jika sudah terdaftar)
             if (existingStage.label === 'Desain Sampul' && data.metadata?.coverUrl && existingStage.projectId) {
@@ -1002,6 +1177,255 @@ export const StageController = {
             }
             console.error("[StageController.reorder] error:", error);
             res.status(500).json({ error: "Gagal mengatur ulang urutan tahapan" });
+        }
+    },
+
+    /**
+     * POST /api/stages/:id/send-revision
+     * Khusus PJ Kendali Kualitas (Terbitan) atau PJ Tinjauan Konten (Media Sosial)
+     * untuk mengembalikan hasil kerja ke tahapan sebelumnya agar direvisi.
+     */
+    async sendRevisionFromQc(req: Request, res: Response) {
+        try {
+            const qcStageId = String(req.params.id);
+            const schema = z.object({
+                targetStageId: z.string().uuid(),
+                reason: z.string().trim().min(3, "Catatan revisi minimal 3 karakter"),
+            });
+            const { targetStageId, reason } = schema.parse(req.body);
+            const userId = req.user?.id;
+            const isAdmin = req.user?.role === 'admin' || req.user?.isReviewer === true || req.user?.role === 'reviewer';
+
+            const qcStage = await db.query.stages.findFirst({
+                where: eq(stages.id, qcStageId),
+                with: { project: true },
+            });
+            if (!qcStage) {
+                return res.status(404).json({ error: "Tahapan QC / Tinjauan Konten tidak ditemukan" });
+            }
+
+            const catKey = (qcStage.project?.category || '').toLowerCase();
+            const normQcLabel = (qcStage.label || '').trim().toLowerCase();
+            const isValidGatekeeper =
+                (catKey === 'terbitan' && normQcLabel === 'kendali kualitas') ||
+                (catKey === 'medsos' && normQcLabel === 'tinjauan konten');
+
+            if (!isValidGatekeeper) {
+                return res.status(400).json({ error: "Fitur ini hanya berlaku untuk tahap Kendali Kualitas (Terbitan) atau Tinjauan Konten (Media Sosial)" });
+            }
+
+            const isQcPj = !!userId && (
+                qcStage.pjId === userId ||
+                qcStage.coPjId === userId ||
+                (Array.isArray(qcStage.coPjIds) && (qcStage.coPjIds as string[]).includes(userId))
+            );
+            if (!isAdmin && !isQcPj) {
+                return res.status(403).json({ error: "Forbidden: Anda bukan penanggung jawab tahap ini" });
+            }
+
+            const targetStage = await db.query.stages.findFirst({
+                where: eq(stages.id, targetStageId),
+                with: { pj: true },
+            });
+            if (!targetStage || targetStage.projectId !== qcStage.projectId) {
+                return res.status(404).json({ error: "Tahapan tujuan revisi tidak ditemukan pada proyek ini" });
+            }
+            if (targetStage.order >= qcStage.order) {
+                return res.status(400).json({ error: "Hanya dapat mengembalikan revisi ke tahapan sebelum tahap ini" });
+            }
+
+            const now = new Date();
+            const nowIso = now.toISOString();
+            const senderName = req.user?.name || qcStage.label;
+            const existingNotes = Array.isArray(targetStage.notes) ? targetStage.notes : [];
+            const newRevisionCount = (targetStage.revisionCount || 0) + 1;
+
+            const updatedTarget = await StageService.updateStage(targetStageId, {
+                status: 'revision',
+                proposalStatus: null,
+                revisionReason: reason,
+                revisionCount: newRevisionCount,
+                revisedAt: now,
+                notes: [
+                    ...existingNotes,
+                    {
+                        from: senderName,
+                        text: `[REVISI dari ${qcStage.label}] ${reason}`,
+                        time: nowIso,
+                    }
+                ],
+            });
+
+            // Kirim notifikasi Telegram ke PJ & Co-PJ tahap tujuan
+            const recipientIds = new Set<string>();
+            if (targetStage.pjId) recipientIds.add(targetStage.pjId);
+            if (targetStage.coPjId) recipientIds.add(targetStage.coPjId);
+            if (Array.isArray(targetStage.coPjIds)) {
+                (targetStage.coPjIds as string[]).forEach(id => id && recipientIds.add(id));
+            }
+            for (const rid of recipientIds) {
+                notifyUser(
+                    rid,
+                    `🔄 <b>Revisi Tahapan (Ke-${newRevisionCount})</b>\n` +
+                    `📂 Proyek: <b>${qcStage.project?.title || 'Proyek'}</b>\n` +
+                    `📌 Tahap: <b>${targetStage.label}</b>\n` +
+                    `🔍 Dikembalikan oleh: ${senderName} (${qcStage.label})\n` +
+                    `💬 Catatan: <i>${reason}</i>\n\n` +
+                    `Silakan lakukan perbaikan dan selesaikan tahapan kembali.`
+                ).catch(() => {});
+            }
+
+            // Audit log
+            writeAuditLog({
+                userId,
+                action: 'revise_stage',
+                target: `${qcStage.project?.title || ''} — ${targetStage.label} (dari ${qcStage.label})`,
+                targetId: targetStageId,
+                ipAddress: req.ip,
+                meta: {
+                    projectId: qcStage.projectId,
+                    fromStage: qcStage.label,
+                    revisionReason: reason,
+                    revisionCount: newRevisionCount,
+                },
+            });
+
+            return res.json({ success: true, targetStage: updatedTarget });
+        } catch (error) {
+            if (error instanceof z.ZodError) {
+                return res.status(400).json({ error: error.errors[0]?.message || error.errors });
+            }
+            console.error("[StageController.sendRevisionFromQc] error:", error);
+            res.status(500).json({ error: "Gagal mengirim revisi ke tahapan sebelumnya" });
+        }
+    },
+
+    /**
+     * POST /api/stages/:id/unlock-score-rule
+     * Membuka kunci aturan skor per halaman pada tahap Penyuntingan / Tata Letak Naskah / Terjemahan.
+     * Alasan wajib diisi, masuk ke catatan proyek DAN chat personal Admin & Reviewer (non-fatal).
+     */
+    async unlockScoreRule(req: Request, res: Response) {
+        try {
+            const stageId = String(req.params.id);
+            const schema = z.object({
+                reason: z.string().trim().min(3, "Alasan perubahan aturan skor wajib diisi (minimal 3 karakter)"),
+            });
+            const { reason } = schema.parse(req.body);
+            const userId = req.user?.id;
+            const isAdmin = req.user?.role === 'admin' || req.user?.isReviewer === true || req.user?.role === 'reviewer';
+
+            if (!userId) {
+                return res.status(401).json({ error: "Unauthorized" });
+            }
+
+            const existingStage = await db.query.stages.findFirst({
+                where: eq(stages.id, stageId),
+                with: { project: true },
+            });
+            if (!existingStage) {
+                return res.status(404).json({ error: "Tahapan tidak ditemukan" });
+            }
+
+            const isMyStage = existingStage.pjId === userId ||
+                existingStage.coPjId === userId ||
+                (Array.isArray(existingStage.coPjIds) && (existingStage.coPjIds as string[]).includes(userId));
+            if (!isAdmin && !isMyStage) {
+                return res.status(403).json({ error: "Forbidden: Anda bukan penanggung jawab tahapan ini" });
+            }
+
+            const senderName = req.user?.name || 'PJ';
+            const now = new Date();
+            const nowIso = now.toISOString();
+            const existingNotes = Array.isArray(existingStage.notes) ? existingStage.notes : [];
+
+            const updatedStage = await StageService.updateStage(stageId, {
+                scoreRuleUnlocked: true,
+                scoreRuleUnlockReason: reason,
+                notes: [
+                    ...existingNotes,
+                    {
+                        from: senderName,
+                        text: `[BUKA KUNCI ATURAN SKOR] ${reason}`,
+                        time: nowIso,
+                    }
+                ],
+            } as any);
+
+            // Kirim pesan ke chat personal seluruh Admin & Reviewer (non-fatal agar tidak menggagalkan proses)
+            try {
+                const reviewersAndAdmins = await db.query.users.findMany({
+                    where: sql`(${users.role} IN ('admin', 'reviewer') OR ${users.isReviewer} = true) AND ${users.status} = 'active'`,
+                    columns: { id: true, name: true },
+                });
+
+                const chatContent =
+                    `🔓 Permintaan Ubah Aturan Skor\n` +
+                    `Proyek: ${existingStage.project?.title || '-'}\n` +
+                    `Tahap: ${existingStage.label}\n` +
+                    `PJ: ${senderName}\n` +
+                    `Alasan: ${reason}`;
+
+                for (const target of reviewersAndAdmins) {
+                    if (!target.id || target.id === userId) continue;
+                    try {
+                        const existingConv = await db.execute(sql`
+                            SELECT c.id
+                            FROM chat_conversations c
+                            JOIN chat_participants p1 ON c.id = p1.conversation_id AND p1.user_id = ${userId}
+                            JOIN chat_participants p2 ON c.id = p2.conversation_id AND p2.user_id = ${target.id}
+                            WHERE c.type = 'direct'
+                            LIMIT 1;
+                        `);
+
+                        let convId: any = existingConv.rows?.[0]?.id;
+                        if (!convId) {
+                            const [newConv] = await db.insert(chatConversations).values({
+                                type: 'direct',
+                                createdBy: userId,
+                                lastMessageAt: now,
+                            }).returning();
+                            convId = newConv.id;
+                            await db.insert(chatParticipants).values([
+                                { conversationId: convId, userId, role: 'member' },
+                                { conversationId: convId, userId: target.id, role: 'member' },
+                            ]);
+                        }
+
+                        await db.insert(chatMessages).values({
+                            conversationId: convId,
+                            senderId: userId,
+                            content: chatContent,
+                            createdAt: now,
+                            updatedAt: now,
+                        });
+                        await db.update(chatConversations)
+                            .set({ lastMessageAt: now, updatedAt: now })
+                            .where(eq(chatConversations.id, convId));
+                    } catch (singleChatErr) {
+                        console.error(`[unlockScoreRule] Gagal kirim chat ke ${target.id}:`, singleChatErr);
+                    }
+                }
+            } catch (chatErr) {
+                console.error("[unlockScoreRule] Gagal mengirim chat personal ke admin/reviewer:", chatErr);
+            }
+
+            writeAuditLog({
+                userId,
+                action: 'update_project',
+                target: `Buka Kunci Aturan Skor: ${existingStage.project?.title || ''} → ${existingStage.label}`,
+                targetId: stageId,
+                meta: { projectId: existingStage.projectId, stageLabel: existingStage.label, reason },
+                ipAddress: req.ip,
+            });
+
+            return res.json({ success: true, stage: updatedStage });
+        } catch (error) {
+            if (error instanceof z.ZodError) {
+                return res.status(400).json({ error: error.errors[0]?.message || error.errors });
+            }
+            console.error("[StageController.unlockScoreRule] error:", error);
+            res.status(500).json({ error: "Gagal membuka kunci aturan skor" });
         }
     },
 };

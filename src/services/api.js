@@ -201,6 +201,14 @@ export const api = {
             method: 'PATCH',
             body: JSON.stringify({ reason })
         }),
+        sendRevisionFromQc: (id, targetStageId, reason) => fetchAPI(`/stages/${id}/send-revision`, {
+            method: 'POST',
+            body: JSON.stringify({ targetStageId, reason })
+        }),
+        unlockScoreRule: (id, reason) => fetchAPI(`/stages/${id}/unlock-score-rule`, {
+            method: 'POST',
+            body: JSON.stringify({ reason })
+        }),
         updateResultLink: (id, url) => fetchAPI(`/stages/${id}/result-link`, {
             method: 'PATCH',
             body: JSON.stringify({ url })

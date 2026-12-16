@@ -2,6 +2,7 @@ import { db } from "../db";
 import { projects, stages, notifications, users, appSettings } from "../db/schema";
 import { eq, desc, and, sql, inArray } from "drizzle-orm";
 import { CATEGORIES } from "../data/categories";
+import { buildDefaultChecklistItems } from "../data/defaultChecklists";
 import { notifyUser, notifyAllAdmins } from "./telegramService";
 import { DocumentService } from "./documentService";
 import { autoAssignStages } from "./autoAssignService";
@@ -302,8 +303,12 @@ export const ProjectService = {
                 const pc = Number(data.pageCount) || 0;
                 const isTerbitan = data.category === 'terbitan';
 
-                // Ambil master stages dari DB untuk referensi perPageScore
-                const masterStagesForCreate: any[] = categoriesMap?.[data.category]?.stages || [];
+                // Ambil master stages dari DB untuk referensi perPageScore & checklistItems
+                const masterTypeStages: any[] = categoriesMap?.[data.category]?.typeStages?.[data.type] || [];
+                const masterStagesForCreate: any[] = [
+                    ...masterTypeStages,
+                    ...(categoriesMap?.[data.category]?.stages || [])
+                ];
 
                 const stageValues = finalStages.map((s: any) => {
                     const isParallel = categoryConfig?.workflow === 'parallel' || ['promosi', 'lainnya', 'bimtek'].includes(data.category);
@@ -313,20 +318,38 @@ export const ProjectService = {
                         : (s.status || defaultStatus);
                     const stageProgress = s.progress !== undefined ? s.progress : 0;
 
+                    const masterStage = masterStagesForCreate.find(
+                        (m: any) => m.label?.trim().toLowerCase() === s.label?.trim().toLowerCase()
+                    );
+
                     // Safety net: hitung ulang skor dari perPageScore jika kategori mendukungnya
                     // Prioritas: jika frontend sudah menghitung dengan benar (score > 0), pakai itu.
                     // Jika score masih 0 tapi stage punya perPageScore dan pageCount tersedia, hitung ulang.
                     let stageScore = s.score !== undefined ? Number(s.score) : 0;
                     if (isTerbitan && pc > 0) {
-                        const masterStage = masterStagesForCreate.find(
-                            (m: any) => m.label?.trim().toLowerCase() === s.label?.trim().toLowerCase()
-                        );
                         const perPage = Number(masterStage?.perPageScore ?? s.perPageScore ?? 0);
                         if (perPage > 0) {
                             const multiplier = Number(masterStage?.pageMultiplier ?? s.pageMultiplier ?? 10) || 10;
                             stageScore = Math.round((pc / multiplier) * perPage * 100) / 100;
                         }
                     }
+
+                    // Snapshot checklist poin krusial dari master Pengaturan (atau dari request)
+                    const fallbackItems = (masterStage?.checklistItems !== undefined)
+                        ? masterStage.checklistItems
+                        : (['terbitan', 'medsos'].includes((data.category || '').toLowerCase())
+                            ? (buildDefaultChecklistItems(masterStage?.id || s.id, s.label) || [])
+                            : []);
+                    const rawChecklist = (Array.isArray(s.checklist) && s.checklist.length > 0)
+                        ? s.checklist
+                        : (Array.isArray(fallbackItems) ? fallbackItems : []);
+                    const stageChecklist = rawChecklist
+                        .filter((item: any) => item && (item.text || item.label || typeof item === 'string'))
+                        .map((item: any, cIdx: number) => ({
+                            id: item.id || `chk-${Date.now()}-${s.order}-${cIdx}`,
+                            text: typeof item === 'string' ? item : String(item.text || item.label || ''),
+                            checked: false,
+                        }));
 
                     return {
                         projectId: id,
@@ -340,6 +363,9 @@ export const ProjectService = {
                         coPjIds: s.coPjIds && Array.isArray(s.coPjIds) ? s.coPjIds : (s.coPjId ? [s.coPjId] : []),
                         deadline: s.deadline ? new Date(s.deadline) : null,
                         score: stageScore,
+                        checklist: stageChecklist,
+                        perPageScore: masterStage?.perPageScore ? Number(masterStage.perPageScore) : null,
+                        pageMultiplier: masterStage?.pageMultiplier ? Number(masterStage.pageMultiplier) : null,
                     };
                 });
                 await tx.insert(stages).values(stageValues);
@@ -472,6 +498,12 @@ export const ProjectService = {
                 });
 
                 for (const st of allStages) {
+                    if (['done', 'archived', 'review'].includes(st.status || '')) {
+                        continue;
+                    }
+                    if ((st as any).pageCount && Number((st as any).pageCount) > 0) {
+                        continue;
+                    }
                     const ms = masterStages.find((m: any) =>
                         m.label?.trim().toLowerCase() === st.label?.trim().toLowerCase()
                     );
@@ -615,6 +647,18 @@ export const ProjectService = {
                     revisionReason: null,
                     revisionCount: 0,
                     approvedAt: null,
+                    checklist: Array.isArray((s as any).checklist)
+                        ? (s as any).checklist.map((item: any, cIdx: number) => ({
+                            id: item.id || `chk-${Date.now()}-${idx}-${cIdx}`,
+                            text: String(item.text || item.label || ''),
+                            checked: false,
+                        }))
+                        : [],
+                    perPageScore: (s as any).perPageScore ?? null,
+                    pageMultiplier: (s as any).pageMultiplier ?? null,
+                    pageCount: null,
+                    scoreRuleUnlocked: false,
+                    scoreRuleUnlockReason: null,
                 }));
                 await tx.insert(stages).values(stageValues);
             }
@@ -726,8 +770,17 @@ export const ProjectService = {
             const pageCount = Number(p.pageCount) || 0;
 
             for (const st of p.stages) {
-                // Khusus: jika tahap tata letak naskah dengan skor 5 (prelim saja), jangan ditimpa
+                // Jangan pernah menimpa skor tahapan yang sudah selesai / disetujui / menunggu review
+                // agar perolehan poin historis tidak berubah saat Pengaturan disimpan
+                if (['done', 'archived', 'review'].includes(st.status || '')) {
+                    continue;
+                }
+
+                // Khusus: jika tahap tata letak naskah dengan skor 5 (prelim saja), atau sudah punya pageCount / aturan skor sendiri, jangan ditimpa
                 if (st.label?.trim().toLowerCase() === 'tata letak naskah' && Number(st.score) === 5) {
+                    continue;
+                }
+                if (((st as any).pageCount && Number((st as any).pageCount) > 0) || ((st as any).perPageScore !== null && (st as any).perPageScore !== undefined)) {
                     continue;
                 }
 

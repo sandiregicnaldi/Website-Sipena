@@ -83,7 +83,7 @@ export const RankingsController = {
                 with: {
                     pj: { columns: { id: true, name: true } },
                     coPj: { columns: { id: true, name: true } },
-                    reviewer: { columns: { id: true, name: true } },
+                    reviewer: { columns: { id: true, name: true, role: true } },
                     project: {
                         columns: { id: true, title: true, category: true, status: true, updatedAt: true, pageCount: true }
                     },
@@ -220,9 +220,9 @@ export const RankingsController = {
                     });
                 });
 
-                // Reviewer mendapat poin bonus saat menyetujui tahapan
+                // Reviewer mendapat poin bonus saat menyetujui tahapan (kecuali admin & tidak berlaku untuk self-review)
                 const reviewer = (stage as any).reviewer;
-                if (reviewer && reviewer.id) {
+                if (reviewer && reviewer.id && reviewer.role !== 'admin' && reviewer.id !== (stage as any).pj?.id) {
                     const reviewerId = reviewer.id;
                     if (!rankingsMap[reviewerId]) {
                         rankingsMap[reviewerId] = { id: reviewerId, name: reviewer.name || 'Unknown', totalScore: 0, completedStages: 0, details: [] };
@@ -230,7 +230,7 @@ export const RankingsController = {
                     
                     // Logika poin: 3 poin khusus jika PJ penyuntingan me-review tahap tata letak, selain itu 1 poin
                     let reviewerScore = 1;
-                    if ((stage as any).idName === 'tata-letak' && reviewer.role !== 'admin') {
+                    if ((stage as any).idName === 'tata-letak' || stage.label?.trim().toLowerCase() === 'tata letak naskah') {
                         reviewerScore = 3;
                     }
 

@@ -11,23 +11,20 @@ export const LogController = {
             const dateFrom = req.query.dateFrom as string | undefined;
             const dateTo   = req.query.dateTo   as string | undefined;
 
-            const fromDate = dateFrom ? new Date(dateFrom + 'T00:00:00') : null;
-            const toDate   = dateTo   ? new Date(dateTo   + 'T23:59:59') : null;
+            const fromDate = dateFrom ? new Date(dateFrom + 'T00:00:00.000+07:00') : null;
+            const toDate   = dateTo   ? new Date(dateTo   + 'T23:59:59.999+07:00') : null;
 
             // ── Tab 1: Login ─────────────────────────────────────────────
             if (type === 'login') {
-                const allSessions = await db.query.sessions.findMany({
+                const loginConds: any[] = [];
+                if (fromDate) loginConds.push(gte(sessions.createdAt, fromDate));
+                if (toDate)   loginConds.push(lte(sessions.createdAt, toDate));
+
+                const filtered = await db.query.sessions.findMany({
+                    where: loginConds.length > 0 ? and(...loginConds) : undefined,
                     with: { user: true },
                     orderBy: (s, { desc }) => [desc(s.createdAt)],
                     limit: 1000,
-                });
-
-                const filtered = allSessions.filter(s => {
-                    const t = s.createdAt ? new Date(s.createdAt) : null;
-                    if (!t) return true;
-                    if (fromDate && t < fromDate) return false;
-                    if (toDate   && t > toDate)   return false;
-                    return true;
                 });
 
                 return res.json(filtered.map(s => ({
@@ -45,7 +42,7 @@ export const LogController = {
             // ── Tab 2: Revisi ─────────────────────────────────────────────
             if (type === 'revision') {
                 // Step 1: Get all audit_log revision entries (recorded after system deployed)
-                const conds: any[] = [eq(auditLogs.action, 'revise_stage')];
+                const conds: any[] = [sql`${auditLogs.action} IN ('revise_stage', 'request_revision')`];
                 if (fromDate) conds.push(gte(auditLogs.createdAt, fromDate));
                 if (toDate)   conds.push(lte(auditLogs.createdAt, toDate));
 
@@ -278,6 +275,67 @@ export const LogController = {
                 const combined = [...enrichedAuditApprovalLogs, ...historicalApprovals];
                 combined.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
                 return res.json(combined);
+            }
+
+            // ── Tab 5: Log Perolehan Skor (Tahapan Selesai & Koreksi Poin) ─────────
+            if (type === 'scores') {
+                const doneStages = await db.query.stages.findMany({
+                    where: sql`${stages.status} IN ('done', 'archived')`,
+                    with: {
+                        pj: { columns: { id: true, name: true } },
+                        coPj: { columns: { id: true, name: true } },
+                        project: { columns: { id: true, title: true, category: true, deletedAt: true, createdAt: true, updatedAt: true } },
+                    },
+                });
+
+                const allUsers = await db.query.users.findMany({
+                    columns: { id: true, name: true },
+                });
+                const userMap = new Map(allUsers.map(u => [u.id, u.name]));
+
+                const rows: any[] = [];
+                for (const s of doneStages) {
+                    if (!s.project || (s.project as any).deletedAt) continue;
+
+                    const completedAt = s.approvedAt ||
+                        s.submittedAt ||
+                        (s.project as any).updatedAt ||
+                        (s.project as any).createdAt ||
+                        new Date();
+
+                    if (fromDate && new Date(completedAt) < fromDate) continue;
+                    if (toDate && new Date(completedAt) > toDate) continue;
+
+                    const coIds: string[] = [];
+                    if (Array.isArray((s as any).coPjIds) && (s as any).coPjIds.length > 0) {
+                        for (const cid of (s as any).coPjIds) {
+                            if (cid && cid !== s.pjId && !coIds.includes(cid)) coIds.push(cid);
+                        }
+                    } else if (s.coPjId && s.coPjId !== s.pjId) {
+                        coIds.push(s.coPjId);
+                    }
+
+                    const collaboratorNames = coIds.map(id => userMap.get(id) || 'Kolaborator');
+                    const pjName = (s as any).pj?.name || '—';
+
+                    rows.push({
+                        id: s.id,
+                        stageId: s.id,
+                        projectId: s.project.id,
+                        projectTitle: s.project.title || '—',
+                        category: s.project.category || 'lainnya',
+                        stageLabel: s.label,
+                        target: `${s.project.title || '—'} → ${s.label}`,
+                        pjName,
+                        collaborators: collaboratorNames,
+                        pageCount: (s as any).pageCount || null,
+                        score: Number(s.score) || 0,
+                        createdAt: completedAt,
+                    });
+                }
+
+                rows.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+                return res.json(rows);
             }
 
             // ── Default: Semua aktivitas (audit_log) ─────────────────────

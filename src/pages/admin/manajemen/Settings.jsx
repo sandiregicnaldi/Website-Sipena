@@ -352,6 +352,115 @@ function SkillChipPicker({ selected = [], onChange }) {
     )
 }
 
+function ChecklistItemsEditor({ items = [], onChange }) {
+    const [draftText, setDraftText] = useState('')
+
+    const handleAdd = () => {
+        const trimmed = draftText.trim()
+        if (!trimmed) return
+        const nextItem = {
+            id: `chk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            text: trimmed,
+        }
+        onChange([...items, nextItem])
+        setDraftText('')
+    }
+
+    const handleUpdate = (id, text) => {
+        onChange(items.map(item => (item.id === id ? { ...item, text } : item)))
+    }
+
+    const handleRemove = (id) => {
+        onChange(items.filter(item => item.id !== id))
+    }
+
+    const handleMove = (index, dir) => {
+        const target = index + dir
+        if (target < 0 || target >= items.length) return
+        const copy = [...items]
+        const [moved] = copy.splice(index, 1)
+        copy.splice(target, 0, moved)
+        onChange(copy)
+    }
+
+    return (
+        <div className="space-y-2.5">
+            <div className="flex gap-2">
+                <input
+                    type="text"
+                    value={draftText}
+                    onChange={e => setDraftText(e.target.value)}
+                    onKeyDown={e => {
+                        if (e.key === 'Enter') {
+                            e.preventDefault()
+                            handleAdd()
+                        }
+                    }}
+                    placeholder="Tulis poin krusial yang wajib dicek PJ..."
+                    className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs focus:outline-none focus:border-[#1c51a1] transition-all"
+                />
+                <button
+                    type="button"
+                    onClick={handleAdd}
+                    disabled={!draftText.trim()}
+                    className="px-3.5 py-2 rounded-xl text-xs font-bold bg-[#1c51a1] text-white hover:bg-[#163d7a] disabled:opacity-40 transition-all flex items-center gap-1 shrink-0"
+                >
+                    <span className="material-symbols-outlined text-[15px]">add</span>
+                    Tambah
+                </button>
+            </div>
+
+            {items.length === 0 ? (
+                <p className="text-[11px] text-slate-400 italic py-2 px-3 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                    Belum ada poin checklist krusial. Tambahkan poin di atas agar wajib dicentang oleh PJ.
+                </p>
+            ) : (
+                <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                    {items.map((item, idx) => (
+                        <div key={item.id || idx} className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5">
+                            <span className="text-[10px] font-black text-slate-400 w-5 text-center shrink-0">
+                                {idx + 1}.
+                            </span>
+                            <input
+                                type="text"
+                                value={item.text || ''}
+                                onChange={e => handleUpdate(item.id, e.target.value)}
+                                className="flex-1 bg-transparent text-xs text-slate-700 focus:outline-none focus:bg-white focus:px-2 py-1 rounded-lg transition-all"
+                            />
+                            <button
+                                type="button"
+                                onClick={() => handleMove(idx, -1)}
+                                disabled={idx === 0}
+                                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 disabled:opacity-25"
+                                title="Geser naik"
+                            >
+                                <span className="material-symbols-outlined text-[14px]">arrow_upward</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => handleMove(idx, 1)}
+                                disabled={idx === items.length - 1}
+                                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 disabled:opacity-25"
+                                title="Geser turun"
+                            >
+                                <span className="material-symbols-outlined text-[14px]">arrow_downward</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => handleRemove(item.id)}
+                                className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-all"
+                                title="Hapus poin"
+                            >
+                                <span className="material-symbols-outlined text-[14px]">delete</span>
+                            </button>
+                        </div>
+                    ))}
+                </div>
+            )}
+        </div>
+    )
+}
+
 function CategoryManager({ onToast }) {
     const { categoriesMap, setCategoriesMap, isAdmin } = useApp()
 
@@ -394,6 +503,7 @@ function CategoryManager({ onToast }) {
     const [newStageScore, setNewStageScore] = useState(0)
     const [newStagePerPageScore, setNewStagePerPageScore] = useState(0)
     const [newStagePageMultiplier, setNewStagePageMultiplier] = useState(10)
+    const [newStageChecklistItems, setNewStageChecklistItems] = useState([])
     const [formError, setFormError] = useState('')
     const [editingType, setEditingType] = useState(null)   // { id, label }
     const [editingStage, setEditingStage] = useState(null) // { id, label, order, requiredSkills }
@@ -494,6 +604,7 @@ function CategoryManager({ onToast }) {
         setNewStageScore(0)
         setNewStagePerPageScore(0)
         setNewStagePageMultiplier(10)
+        setNewStageChecklistItems([])
         setFormError('')
         setModal('addStage')
     }
@@ -513,7 +624,10 @@ function CategoryManager({ onToast }) {
         }
         const id = newStageLabel.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '')
         const insertAt = Math.max(1, Math.min(newStagePosition, currentStages.length + 1)) - 1
-        const newStage = { id, label: newStageLabel.trim(), order: insertAt + 1, requiredSkills: newStageSkills, score: parseScoreInput(newStageScore), perPageScore: parseScoreInput(newStagePerPageScore), pageMultiplier: parseScoreInput(newStagePageMultiplier) || 10 }
+        const cleanChecklist = newStageChecklistItems
+            .map(c => ({ id: c.id, text: (c.text || '').trim() }))
+            .filter(c => c.text.length > 0)
+        const newStage = { id, label: newStageLabel.trim(), order: insertAt + 1, requiredSkills: newStageSkills, score: parseScoreInput(newStageScore), perPageScore: parseScoreInput(newStagePerPageScore), pageMultiplier: parseScoreInput(newStagePageMultiplier) || 10, checklistItems: cleanChecklist }
         const updated = [
             ...currentStages.slice(0, insertAt),
             newStage,
@@ -590,18 +704,28 @@ function CategoryManager({ onToast }) {
 
     // ── Edit Stage ─────────────────────────────────────────────────────────────
     const openEditStage = (stage) => {
-        setEditingStage({ ...stage, requiredSkills: stage.requiredSkills || [], score: stage.score || 0, perPageScore: stage.perPageScore || 0, pageMultiplier: stage.pageMultiplier || 10 })
+        setEditingStage({
+            ...stage,
+            requiredSkills: stage.requiredSkills || [],
+            score: stage.score || 0,
+            perPageScore: stage.perPageScore || 0,
+            pageMultiplier: stage.pageMultiplier || 10,
+            checklistItems: Array.isArray(stage.checklistItems) ? stage.checklistItems.map(c => ({ ...c })) : []
+        })
         setFormError('')
         setModal('editStage')
     }
     const handleEditStage = () => {
         if (!editingStage?.label?.trim()) { setFormError('Nama tahapan wajib diisi'); return }
+        const cleanChecklist = (editingStage.checklistItems || [])
+            .map((c, idx) => ({ id: c.id || `chk-${Date.now()}-${idx}`, text: (c.text || '').trim() }))
+            .filter(c => c.text.length > 0)
         setCategoriesMapWithDb(prev => {
             const cat = prev[selectedCat]
             const sourceArray = isTerjemahanSelected ? (cat.typeStages?.['terjemahan'] || []) : (cat.stages || [])
             const updated = sourceArray.map(s => 
                 s.id === editingStage.id 
-                    ? { ...s, label: editingStage.label.trim(), requiredSkills: editingStage.requiredSkills || [], score: parseScoreInput(editingStage.score), perPageScore: parseScoreInput(editingStage.perPageScore), pageMultiplier: parseScoreInput(editingStage.pageMultiplier) || 10 } 
+                    ? { ...s, label: editingStage.label.trim(), requiredSkills: editingStage.requiredSkills || [], score: parseScoreInput(editingStage.score), perPageScore: parseScoreInput(editingStage.perPageScore), pageMultiplier: parseScoreInput(editingStage.pageMultiplier) || 10, checklistItems: cleanChecklist } 
                     : s
             )
             
@@ -984,6 +1108,12 @@ function CategoryManager({ onToast }) {
                                                             📄 {stage.perPageScore} Poin / {stage.pageMultiplier || 10} Halaman
                                                         </span>
                                                     )}
+                                                    {(stage.checklistItems?.length > 0) && (
+                                                        <span className="px-2 py-0.5 rounded bg-blue-50 text-[#1c51a1] text-[10px] font-extrabold self-start border border-blue-100 inline-flex items-center gap-1">
+                                                            <span className="material-symbols-outlined text-[12px]">fact_check</span>
+                                                            {stage.checklistItems.length} Poin Checklist
+                                                        </span>
+                                                    )}
                                                 </div>
                                             </div>
                                             {(stage.requiredSkills?.length > 0) && (
@@ -1088,7 +1218,7 @@ function CategoryManager({ onToast }) {
             {modal === 'addStage' && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
                     style={{ background: 'rgba(0,0,0,.45)', backdropFilter: 'blur(4px)' }}>
-                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-7">
+                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto p-7">
                         <h3 className="text-lg font-extrabold text-slate-900 mb-1">Tambah Tahapan Kerja</h3>
                         <p className="text-sm text-slate-500 mb-5">
                             Kategori <strong>{currentCat?.label}</strong> · saat ini ada <strong>{currentStages.length}</strong> tahap
@@ -1190,6 +1320,17 @@ function CategoryManager({ onToast }) {
                                         </p>
                                     </>
                                 )}
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+                                    Checklist Poin Krusial
+                                    <span className="ml-1 text-slate-400 font-normal normal-case">(wajib dicek PJ)</span>
+                                </label>
+                                <ChecklistItemsEditor
+                                    items={newStageChecklistItems}
+                                    onChange={setNewStageChecklistItems}
+                                />
                             </div>
 
                             {formError && (
@@ -1428,7 +1569,7 @@ function CategoryManager({ onToast }) {
             {modal === 'editStage' && editingStage && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
                     style={{ background: 'rgba(0,0,0,.45)', backdropFilter: 'blur(4px)' }}>
-                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-7">
+                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto p-7">
                         <h3 className="text-lg font-extrabold text-slate-900 mb-1">Edit Tahapan Kerja</h3>
                         <p className="text-sm text-slate-500 mb-5">Tahap ke-<strong>{editingStage.order}</strong> · Kategori <strong>{currentCat?.label}</strong></p>
                         <div className="space-y-4">
@@ -1500,6 +1641,16 @@ function CategoryManager({ onToast }) {
                                         </p>
                                     </>
                                 )}
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+                                    Checklist Poin Krusial
+                                    <span className="ml-1 text-slate-400 font-normal normal-case">(wajib dicek PJ)</span>
+                                </label>
+                                <ChecklistItemsEditor
+                                    items={editingStage.checklistItems || []}
+                                    onChange={items => setEditingStage(p => ({ ...p, checklistItems: items }))}
+                                />
                             </div>
                             {formError && <p className="text-xs text-rose-500 font-semibold flex items-center gap-1"><span className="material-symbols-outlined text-[14px]">error</span>{formError}</p>}
                         </div>

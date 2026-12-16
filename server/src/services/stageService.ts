@@ -2,6 +2,7 @@ import { db } from "../db";
 import { stages, projects, notifications, users } from "../db/schema";
 import { eq, sql, and, ne, inArray } from "drizzle-orm";
 import { getRequiredSkills } from "../data/skillMapping";
+import { getStageDeadlines, addWorkingDays } from "./autoAssignService";
 
 function checkTerbitanStageActive(label: string, allStages: any[]): boolean {
     const normLabel = label.trim().toLowerCase();
@@ -63,6 +64,10 @@ async function autoActivateStages(tx: any, projectId: string) {
 
         if (!isSequential) return;
 
+        const stageDeadlinesMap = await getStageDeadlines().catch(() => ({} as Record<string, number>));
+        const todayStart = new Date();
+        todayStart.setHours(0, 0, 0, 0);
+
         for (let i = 0; i < allStages.length; i++) {
             const stage = allStages[i];
             
@@ -85,8 +90,16 @@ async function autoActivateStages(tx: any, projectId: string) {
             }
 
             if (shouldBeActive && stage.status !== 'active') {
+                const stageUpdate: any = { status: 'active' };
+                const isPastDeadline = stage.deadline && new Date(stage.deadline) < todayStart;
+                if (!stage.deadline || isPastDeadline) {
+                    const normKey = (stage.label || '').trim().toLowerCase();
+                    const hk = Number(stageDeadlinesMap[normKey]) || 3;
+                    stageUpdate.deadline = addWorkingDays(new Date(), hk);
+                }
+
                 await tx.update(stages)
-                    .set({ status: 'active' })
+                    .set(stageUpdate)
                     .where(eq(stages.id, stage.id));
 
                 // Notify PJ if assigned — use raw insert to avoid relation query
@@ -149,6 +162,12 @@ export const StageService = {
             if (data.revisedAt !== undefined) setValues.revisedAt = data.revisedAt;
             if (data.reviewerId !== undefined) setValues.reviewerId = data.reviewerId;
             if ((data as any).proposalStatus !== undefined) setValues.proposalStatus = (data as any).proposalStatus;
+            if ((data as any).checklist !== undefined) setValues.checklist = (data as any).checklist;
+            if ((data as any).pageCount !== undefined) setValues.pageCount = (data as any).pageCount;
+            if ((data as any).perPageScore !== undefined) setValues.perPageScore = (data as any).perPageScore;
+            if ((data as any).pageMultiplier !== undefined) setValues.pageMultiplier = (data as any).pageMultiplier;
+            if ((data as any).scoreRuleUnlocked !== undefined) setValues.scoreRuleUnlocked = (data as any).scoreRuleUnlocked;
+            if ((data as any).scoreRuleUnlockReason !== undefined) setValues.scoreRuleUnlockReason = (data as any).scoreRuleUnlockReason;
             if (data.metadata !== undefined) setValues.metadata = data.metadata;
 
             console.log(`[updateStage] setValues=`, JSON.stringify(setValues));

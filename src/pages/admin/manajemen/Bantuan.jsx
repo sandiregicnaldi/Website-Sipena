@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect, Children } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useApp } from '../../../context/AppContext'
 import { useAuth } from '../../../context/AuthContext'
@@ -117,16 +117,38 @@ function ExportLogButtons({ onExcel, onPdf, disabled }) {
     )
 }
 
+function matchesSearch(query, fields) {
+    const q = (query || '').trim().toLowerCase()
+    if (!q) return true
+    return fields.some(f => f !== null && f !== undefined && String(f).toLowerCase().includes(q))
+}
+
 // ─── Shared Table Wrapper ────────────────────────────────────────────────────
 function LogTable({ headers, children, isEmpty, emptyMsg, loading }) {
+    const rows = Children.toArray(children)
+    const total = rows.length
+    const [page, setPage] = useState(1)
+    const [pageSize, setPageSize] = useState(15)
+
+    useEffect(() => {
+        setPage(1)
+    }, [total])
+
+    const totalPages = Math.max(1, Math.ceil(total / pageSize))
+    const safePage = Math.min(page, totalPages)
+    const startIdx = (safePage - 1) * pageSize
+    const pagedRows = rows.slice(startIdx, startIdx + pageSize)
+    const displayStart = total === 0 ? 0 : startIdx + 1
+    const displayEnd = Math.min(startIdx + pageSize, total)
+
     return (
         <div className="bg-white rounded-xl border border-slate-200/60 shadow-sm overflow-hidden mt-6">
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto max-h-[540px] overflow-y-auto">
                 <table className="w-full text-sm">
-                    <thead>
+                    <thead className="sticky top-0 z-10 shadow-[0_1px_0_0_rgba(226,232,240,1)]">
                         <tr className="bg-slate-50 border-b border-slate-100">
                             {headers.map(h => (
-                                <th key={h} className="text-left px-6 py-4 text-[11px] font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap">{h}</th>
+                                <th key={h} className="text-left px-6 py-4 text-[11px] font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap bg-slate-50">{h}</th>
                             ))}
                         </tr>
                     </thead>
@@ -145,14 +167,46 @@ function LogTable({ headers, children, isEmpty, emptyMsg, loading }) {
                                     <p>{emptyMsg}</p>
                                 </td>
                             </tr>
-                        ) : children}
+                        ) : pagedRows}
                     </tbody>
                 </table>
             </div>
-            {/* Dummy pagination matching mockup */}
-            {!isEmpty && !loading && (
-                <div className="px-6 py-3 border-t border-slate-100 bg-slate-50/50">
-                    <span className="text-[11px] text-slate-500 font-medium">Menampilkan 1–10 dari 636 data</span>
+            {!isEmpty && !loading && total > 0 && (
+                <div className="px-6 py-3 border-t border-slate-100 bg-slate-50/60 flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-[11px] text-slate-500 font-medium">
+                        Menampilkan <strong>{displayStart}–{displayEnd}</strong> dari <strong>{total}</strong> data
+                    </span>
+                    <div className="flex items-center gap-2">
+                        <select
+                            value={pageSize}
+                            onChange={e => { setPageSize(Number(e.target.value)); setPage(1) }}
+                            className="px-2 py-1 bg-white border border-slate-200 rounded-md text-[11px] font-semibold text-slate-600 focus:outline-none"
+                            aria-label="Jumlah baris per halaman"
+                        >
+                            {[10, 15, 25, 50].map(sz => (
+                                <option key={sz} value={sz}>{sz} / hal</option>
+                            ))}
+                        </select>
+                        <button
+                            type="button"
+                            onClick={() => setPage(p => Math.max(1, p - 1))}
+                            disabled={safePage <= 1}
+                            className="px-2.5 py-1 rounded-md border border-slate-200 bg-white text-[11px] font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+                        >
+                            Sebelumnya
+                        </button>
+                        <span className="text-[11px] font-semibold text-slate-600 px-1">
+                            {safePage} / {totalPages}
+                        </span>
+                        <button
+                            type="button"
+                            onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                            disabled={safePage >= totalPages}
+                            className="px-2.5 py-1 rounded-md border border-slate-200 bg-white text-[11px] font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+                        >
+                            Berikutnya
+                        </button>
+                    </div>
                 </div>
             )}
         </div>
@@ -160,7 +214,7 @@ function LogTable({ headers, children, isEmpty, emptyMsg, loading }) {
 }
 
 // ─── Tab 1: Log User (login) ─────────────────────────────────────────────────
-function TabLogin({ dateFrom, dateTo }) {
+function TabLogin({ dateFrom, dateTo, searchQuery }) {
     const [logins, setLogins] = useState(null)
     const [loading, setLoading] = useState(false)
     const [fetched, setFetched] = useState(false)
@@ -185,9 +239,13 @@ function TabLogin({ dateFrom, dateTo }) {
     const key = `${dateFrom}|${dateTo}`
     if (key !== lastKey) { setLastKey(key); load() }
 
+    const filteredLogins = (logins || []).filter(s =>
+        matchesSearch(searchQuery, [s.userName, s.userEmail, s.role, s.ipAddress, s.userAgent])
+    )
+
     const handleExcel = () => {
-        if (!logins || logins.length === 0) return
-        const data = logins.map(s => ({
+        if (!filteredLogins || filteredLogins.length === 0) return
+        const data = filteredLogins.map(s => ({
             'Waktu Login': formatDateTime(s.time),
             'Nama': s.userName || '—',
             'Email': s.userEmail || '—',
@@ -203,7 +261,7 @@ function TabLogin({ dateFrom, dateTo }) {
     }
 
     const handlePdf = () => {
-        if (!logins || logins.length === 0) return
+        if (!filteredLogins || filteredLogins.length === 0) return
         const doc = new jsPDF({ orientation: 'landscape' })
         doc.text('Laporan Log Login Sistem', 14, 15)
         doc.setFontSize(8)
@@ -211,7 +269,7 @@ function TabLogin({ dateFrom, dateTo }) {
         autoTable(doc, {
             startY: 25,
             head: [['Waktu Login', 'Nama', 'Email', 'Role', 'IP Address', 'Browser / Device', 'Sesi Berakhir']],
-            body: logins.map(s => [
+            body: filteredLogins.map(s => [
                 formatDateTime(s.time),
                 s.userName || '—',
                 s.userEmail || '—',
@@ -232,15 +290,15 @@ function TabLogin({ dateFrom, dateTo }) {
             <ExportLogButtons
                 onExcel={handleExcel}
                 onPdf={handlePdf}
-                disabled={!logins || logins.length === 0}
+                disabled={filteredLogins.length === 0}
             />
             <LogTable
                 headers={['Waktu Login', 'Nama', 'Email', 'Role', 'IP Address', 'Browser / Device']}
                 loading={loading}
-                isEmpty={fetched && (!logins || logins.length === 0)}
-                emptyMsg="Tidak ada data login dalam rentang tanggal ini"
+                isEmpty={fetched && filteredLogins.length === 0}
+                emptyMsg={searchQuery ? 'Tidak ada hasil yang cocok dengan pencarian' : 'Tidak ada data login dalam rentang tanggal ini'}
             >
-                {(logins || []).map((s, i) => (
+                {filteredLogins.map((s, i) => (
                     <tr key={s.id || i} className={`transition-colors hover:bg-slate-50 ${i % 2 !== 0 ? 'bg-slate-50/30' : ''}`}>
                         <td className="px-6 py-4 text-[13px] text-slate-600 whitespace-nowrap">{formatDateTime(s.time)}</td>
                         <td className="px-6 py-4 text-[13px] font-bold text-slate-900">{s.userName}</td>
@@ -260,7 +318,7 @@ function TabLogin({ dateFrom, dateTo }) {
 }
 
 // ─── Tab 2: Log Revisi ───────────────────────────────────────────────────────
-function TabRevisi({ dateFrom, dateTo }) {
+function TabRevisi({ dateFrom, dateTo, searchQuery }) {
     const [logs, setLogs] = useState(null)
     const [loading, setLoading] = useState(false)
     const [lastKey, setLastKey] = useState('')
@@ -278,9 +336,13 @@ function TabRevisi({ dateFrom, dateTo }) {
     const key = `${dateFrom}|${dateTo}`
     if (key !== lastKey) { setLastKey(key); load() }
 
+    const filteredLogs = (logs || []).filter(l =>
+        matchesSearch(searchQuery, [l.target, l.meta?.reason, l.user?.name])
+    )
+
     const handleExcel = () => {
-        if (!logs || logs.length === 0) return
-        const data = logs.map(l => ({
+        if (filteredLogs.length === 0) return
+        const data = filteredLogs.map(l => ({
             'Waktu': formatDateTime(l.createdAt),
             'Proyek → Tahapan': l.target || '—',
             'Alasan Revisi': l.meta?.reason || '—',
@@ -294,7 +356,7 @@ function TabRevisi({ dateFrom, dateTo }) {
     }
 
     const handlePdf = () => {
-        if (!logs || logs.length === 0) return
+        if (filteredLogs.length === 0) return
         const doc = new jsPDF({ orientation: 'landscape' })
         doc.text('Laporan Log Revisi Tahapan', 14, 15)
         doc.setFontSize(8)
@@ -302,7 +364,7 @@ function TabRevisi({ dateFrom, dateTo }) {
         autoTable(doc, {
             startY: 25,
             head: [['Waktu', 'Proyek → Tahapan', 'Alasan Revisi', 'Diminta Oleh', 'Ke-']],
-            body: logs.map(l => [
+            body: filteredLogs.map(l => [
                 formatDateTime(l.createdAt),
                 l.target || '—',
                 l.meta?.reason || '—',
@@ -321,15 +383,15 @@ function TabRevisi({ dateFrom, dateTo }) {
             <ExportLogButtons
                 onExcel={handleExcel}
                 onPdf={handlePdf}
-                disabled={!logs || logs.length === 0}
+                disabled={filteredLogs.length === 0}
             />
             <LogTable
                 headers={['Waktu', 'Proyek → Tahapan', 'Alasan Revisi', 'Diminta Oleh', 'Ke-']}
                 loading={loading}
-                isEmpty={logs !== null && logs.length === 0}
-                emptyMsg="Tidak ada data revisi dalam rentang tanggal ini"
+                isEmpty={logs !== null && filteredLogs.length === 0}
+                emptyMsg={searchQuery ? 'Tidak ada hasil yang cocok dengan pencarian' : 'Tidak ada data revisi dalam rentang tanggal ini'}
             >
-                {(logs || []).map((l, i) => (
+                {filteredLogs.map((l, i) => (
                     <tr key={l.id || i} className={`transition-colors hover:bg-slate-50 ${i % 2 !== 0 ? 'bg-slate-50/30' : ''}`}>
                         <td className="px-6 py-4 text-[13px] text-slate-600 whitespace-nowrap">{formatDateTime(l.createdAt)}</td>
                         <td className="px-6 py-4 text-[13px] font-bold text-slate-900">{l.target || '—'}</td>
@@ -348,7 +410,7 @@ function TabRevisi({ dateFrom, dateTo }) {
 }
 
 // ─── Tab 3: Log Persetujuan ──────────────────────────────────────────────────
-function TabPersetujuan({ dateFrom, dateTo }) {
+function TabPersetujuan({ dateFrom, dateTo, searchQuery }) {
     const { isAdmin, updateStage, refreshData } = useApp()
     const [logs, setLogs] = useState(null)
     const [loading, setLoading] = useState(false)
@@ -399,9 +461,13 @@ function TabPersetujuan({ dateFrom, dateTo }) {
         }
     }
 
+    const filteredLogs = (logs || []).filter(l =>
+        matchesSearch(searchQuery, [l.target, l.meta?.pjName, l.user?.name])
+    )
+
     const handleExcel = () => {
-        if (!logs || logs.length === 0) return
-        const data = logs.map(l => ({
+        if (filteredLogs.length === 0) return
+        const data = filteredLogs.map(l => ({
             'Waktu': formatDateTime(l.createdAt),
             'Proyek → Tahapan': l.target || '—',
             'PJ Tahapan': l.meta?.pjName || '—',
@@ -415,7 +481,7 @@ function TabPersetujuan({ dateFrom, dateTo }) {
     }
 
     const handlePdf = () => {
-        if (!logs || logs.length === 0) return
+        if (filteredLogs.length === 0) return
         const doc = new jsPDF({ orientation: 'landscape' })
         doc.text('Laporan Log Persetujuan Tahapan', 14, 15)
         doc.setFontSize(8)
@@ -423,7 +489,7 @@ function TabPersetujuan({ dateFrom, dateTo }) {
         autoTable(doc, {
             startY: 25,
             head: [['Waktu', 'Proyek → Tahapan', 'PJ Tahapan', 'Poin', 'Disetujui Oleh']],
-            body: logs.map(l => [
+            body: filteredLogs.map(l => [
                 formatDateTime(l.createdAt),
                 l.target || '—',
                 l.meta?.pjName || '—',
@@ -444,15 +510,15 @@ function TabPersetujuan({ dateFrom, dateTo }) {
             <ExportLogButtons
                 onExcel={handleExcel}
                 onPdf={handlePdf}
-                disabled={!logs || logs.length === 0}
+                disabled={filteredLogs.length === 0}
             />
             <LogTable
                 headers={isAdmin ? ['Waktu', 'Proyek → Tahapan', 'PJ Tahapan', 'Poin Obrolan/Kinerja', 'Disetujui Oleh', 'Aksi'] : ['Waktu', 'Proyek → Tahapan', 'PJ Tahapan', 'Poin Obrolan/Kinerja', 'Disetujui Oleh']}
                 loading={loading}
-                isEmpty={logs !== null && logs.length === 0}
-                emptyMsg="Tidak ada data persetujuan dalam rentang tanggal ini"
+                isEmpty={logs !== null && filteredLogs.length === 0}
+                emptyMsg={searchQuery ? 'Tidak ada hasil yang cocok dengan pencarian' : 'Tidak ada data persetujuan dalam rentang tanggal ini'}
             >
-                {(logs || []).map((l, i) => {
+                {filteredLogs.map((l, i) => {
                     const approvedBy = l.user?.name || 'Admin'
                     const pjName = l.meta?.pjName || '—'
                     const score = l.meta?.score
@@ -560,7 +626,7 @@ function TabPersetujuan({ dateFrom, dateTo }) {
 }
 
 // ─── Tab 4: Semua Aktivitas ──────────────────────────────────────────────────
-function TabAktivitas({ dateFrom, dateTo }) {
+function TabAktivitas({ dateFrom, dateTo, searchQuery }) {
     const [logs, setLogs] = useState(null)
     const [loading, setLoading] = useState(false)
     const [lastKey, setLastKey] = useState('')
@@ -578,9 +644,10 @@ function TabAktivitas({ dateFrom, dateTo }) {
     const key = `${dateFrom}|${dateTo}`
     if (key !== lastKey) { setLastKey(key); load() }
 
-    const displayed = filter
-        ? (logs || []).filter(l => l.action === filter)
-        : (logs || [])
+    const displayed = (logs || []).filter(l => {
+        if (filter && l.action !== filter) return false
+        return matchesSearch(searchQuery, [l.user?.name, l.action, ACTION_META[l.action]?.label, l.target, l.targetId, l.ipAddress])
+    })
 
     const uniqueActions = [...new Set((logs || []).map(l => l.action))]
 
@@ -682,20 +749,221 @@ function TabAktivitas({ dateFrom, dateTo }) {
     )
 }
 
+// ─── Tab 5: Log Perolehan Skor ───────────────────────────────────────────────
+function TabPerolehanSkor({ dateFrom, dateTo, searchQuery }) {
+    const { isAdmin, updateStage, refreshData } = useApp()
+    const [logs, setLogs] = useState(null)
+    const [loading, setLoading] = useState(false)
+    const [lastKey, setLastKey] = useState('')
+
+    const [editingItem, setEditingItem] = useState(null)
+    const [newScore, setNewScore] = useState(0)
+    const [submitting, setSubmitting] = useState(false)
+    const [toast, setToast] = useState({ open: false, message: '', type: 'success' })
+
+    const showToast = (message, type = 'success') => setToast({ open: true, message, type })
+    const closeToast = () => setToast(t => ({ ...t, open: false }))
+
+    const load = useCallback(async () => {
+        setLoading(true)
+        try {
+            const data = await api.admin.getLogs({ type: 'scores', dateFrom, dateTo })
+            setLogs(data)
+        } catch (e) { console.error(e) }
+        finally { setLoading(false) }
+    }, [dateFrom, dateTo])
+
+    const key = `${dateFrom}|${dateTo}`
+    if (key !== lastKey) { setLastKey(key); load() }
+
+    const openKoreksiModal = (item) => {
+        setEditingItem(item)
+        setNewScore(item.score !== undefined ? item.score : 0)
+    }
+
+    const handleSaveScore = async () => {
+        if (!editingItem?.stageId) return
+        setSubmitting(true)
+        try {
+            const cleanScore = typeof newScore === 'string' ? (parseFloat(newScore.replace(',', '.')) || 0) : (Number(newScore) || 0)
+            await updateStage(editingItem.stageId, { score: cleanScore })
+            showToast('Poin berhasil dikoreksi! Perolehan skor di Beranda otomatis diperbarui.', 'success')
+            setEditingItem(null)
+            if (refreshData) await refreshData()
+            await load()
+        } catch (e) {
+            console.error('Gagal mengoreksi poin:', e)
+            showToast('Gagal mengoreksi poin tahapan', 'error')
+        } finally {
+            setSubmitting(false)
+        }
+    }
+
+    const filteredScores = (logs || []).filter(l =>
+        matchesSearch(searchQuery, [l.target, l.category, l.pjName, ...(l.collaborators || [])])
+    )
+
+    const handleExcel = () => {
+        if (filteredScores.length === 0) return
+        const data = filteredScores.map(l => ({
+            'Waktu Selesai': formatDateTime(l.createdAt),
+            'Proyek → Tahapan': l.target || '—',
+            'Kategori': (l.category || '').toUpperCase(),
+            'PJ Tahapan': l.pjName || '—',
+            'Kolaborator': (l.collaborators || []).join(', ') || '—',
+            'Perolehan Skor': `${l.score ?? 0} Poin`,
+        }))
+        const ws = utils.json_to_sheet(data)
+        const wb = utils.book_new()
+        utils.book_append_sheet(wb, ws, 'Log Perolehan Skor')
+        writeFile(wb, `log_perolehan_skor_${dateFrom}_to_${dateTo}.xlsx`)
+    }
+
+    const handlePdf = () => {
+        if (filteredScores.length === 0) return
+        const doc = new jsPDF({ orientation: 'landscape' })
+        doc.text('Laporan Log Perolehan Skor Tahapan', 14, 15)
+        doc.setFontSize(8)
+        doc.text(`Periode: ${dateFrom} s/d ${dateTo}`, 14, 22)
+        autoTable(doc, {
+            startY: 25,
+            head: [['Waktu Selesai', 'Proyek → Tahapan', 'Kategori', 'PJ & Kolaborator', 'Perolehan Skor']],
+            body: filteredScores.map(l => [
+                formatDateTime(l.createdAt),
+                l.target || '—',
+                (l.category || '').toUpperCase(),
+                l.collaborators?.length ? `${l.pjName} (+ ${l.collaborators.join(', ')})` : (l.pjName || '—'),
+                `+${l.score ?? 0} Poin`,
+            ]),
+            theme: 'striped',
+            styles: { fontSize: 8, cellPadding: 3 },
+            headStyles: { fillColor: [28, 81, 161] }
+        })
+        doc.save(`log_perolehan_skor_${dateFrom}_to_${dateTo}.pdf`)
+    }
+
+    return (
+        <div>
+            <Toast message={toast.message} type={toast.type} open={toast.open} onClose={closeToast} />
+
+            <ExportLogButtons
+                onExcel={handleExcel}
+                onPdf={handlePdf}
+                disabled={filteredScores.length === 0}
+            />
+            <LogTable
+                headers={isAdmin
+                    ? ['Waktu Selesai', 'Proyek → Tahapan', 'Kategori', 'PJ & Kolaborator', 'Perolehan Skor', 'Aksi']
+                    : ['Waktu Selesai', 'Proyek → Tahapan', 'Kategori', 'PJ & Kolaborator', 'Perolehan Skor']}
+                loading={loading}
+                isEmpty={logs !== null && filteredScores.length === 0}
+                emptyMsg={searchQuery ? 'Tidak ada hasil yang cocok dengan pencarian' : 'Tidak ada tahapan selesai dalam rentang tanggal ini'}
+            >
+                {filteredScores.map((l, i) => (
+                    <tr key={l.id || i} className={`transition-colors hover:bg-slate-50 ${i % 2 !== 0 ? 'bg-slate-50/30' : ''}`}>
+                        <td className="px-6 py-4 text-[13px] text-slate-600 whitespace-nowrap">{formatDateTime(l.createdAt)}</td>
+                        <td className="px-6 py-4 text-[13px] font-bold text-slate-900">
+                            {l.target || '—'}
+                            {l.pageCount > 0 && (
+                                <span className="ml-2 text-[11px] font-normal text-slate-500">({l.pageCount} hal)</span>
+                            )}
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap">
+                            <span className="px-2 py-0.5 rounded-md text-[11px] font-bold uppercase bg-slate-100 text-slate-700">
+                                {l.category || '—'}
+                            </span>
+                        </td>
+                        <td className="px-6 py-4 text-[13px] text-slate-700">
+                            {l.pjName || '—'}
+                            {l.collaborators?.length > 0 && (
+                                <span className="block text-[11px] text-slate-500">
+                                    Kolaborator: {l.collaborators.join(', ')}
+                                </span>
+                            )}
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold text-[#1d4ed8] bg-[#eff6ff] border border-[#bfdbfe]">
+                                ⭐ +{l.score ?? 0} Poin
+                            </span>
+                        </td>
+                        {isAdmin && (
+                            <td className="px-6 py-4 whitespace-nowrap">
+                                <button
+                                    onClick={() => openKoreksiModal(l)}
+                                    className="px-2.5 py-1 rounded-md text-[11px] font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition-colors"
+                                >
+                                    ✏️ Koreksi Poin
+                                </button>
+                            </td>
+                        )}
+                    </tr>
+                ))}
+            </LogTable>
+
+            {editingItem && (
+                <div className="modal-overlay" onClick={() => !submitting && setEditingItem(null)} style={{ zIndex: 1000 }}>
+                    <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: '420px' }}>
+                        <div className="modal-header">
+                            <h2>✏️ Koreksi Perolehan Skor</h2>
+                            <button className="modal-close" onClick={() => !submitting && setEditingItem(null)}>✕</button>
+                        </div>
+                        <div className="modal-body">
+                            <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
+                                Mengoreksi skor tahapan untuk <strong>{editingItem.target}</strong>.
+                                <div style={{ marginTop: '0.4rem', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                                    PJ: <strong>{editingItem.pjName || '—'}</strong>
+                                </div>
+                            </div>
+                            <div className="form-group">
+                                <label className="form-label">Total Poin Tahapan Baru</label>
+                                <input
+                                    type="number"
+                                    step="any"
+                                    className="form-control"
+                                    value={newScore}
+                                    onChange={e => setNewScore(e.target.value)}
+                                    min="0"
+                                    autoFocus
+                                />
+                                <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.4rem' }}>
+                                    Perubahan langsung menyinkronkan peringkat produktivitas di Beranda dan Log Persetujuan.
+                                </p>
+                            </div>
+                        </div>
+                        <div className="modal-footer">
+                            <button className="btn btn-outline" onClick={() => setEditingItem(null)} disabled={submitting}>Batal</button>
+                            <button className="btn btn-primary" onClick={handleSaveScore} disabled={submitting}>
+                                {submitting ? 'Menyimpan...' : 'Simpan Koreksi'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+        </div>
+    )
+}
+
 // ─── Main Page ───────────────────────────────────────────────────────────────
 const TABS = [
-    { id: 'login',    label: '🔐 Log Login',       desc: 'Riwayat sesi masuk pengguna' },
-    { id: 'activity', label: '⚙️ Log Aktivitas',   desc: 'Semua aktivitas di sistem' },
-    { id: 'revision', label: '🔄 Log Revisi',       desc: 'Tahapan yang dikembalikan' },
-    { id: 'approval', label: '✅ Log Persetujuan',  desc: 'Tahapan yang disetujui' },
+    { id: 'login',    label: '🔐 Log Login',          desc: 'Riwayat sesi masuk pengguna' },
+    { id: 'activity', label: '⚙️ Log Aktivitas',      desc: 'Semua aktivitas di sistem' },
+    { id: 'revision', label: '🔄 Log Revisi',          desc: 'Tahapan yang dikembalikan' },
+    { id: 'approval', label: '✅ Log Persetujuan',     desc: 'Tahapan yang disetujui' },
+    { id: 'scores',   label: '⭐ Log Perolehan Skor',  desc: 'Riwayat perolehan poin tahapan selesai & koreksi poin' },
 ]
 
+function formatLocalYmd(d) {
+    const year = d.getFullYear()
+    const month = String(d.getMonth() + 1).padStart(2, '0')
+    const day = String(d.getDate()).padStart(2, '0')
+    return `${year}-${month}-${day}`
+}
 function getTodayStr() {
-    return new Date().toISOString().split('T')[0]
+    return formatLocalYmd(new Date())
 }
 function get30DaysAgoStr() {
     const d = new Date(); d.setDate(d.getDate() - 30)
-    return d.toISOString().split('T')[0]
+    return formatLocalYmd(d)
 }
 
 export default function Bantuan() {
@@ -706,6 +974,7 @@ export default function Bantuan() {
     const [dateTo,   setDateTo]   = useState(getTodayStr())
     const [appliedFrom, setAppliedFrom] = useState(get30DaysAgoStr())
     const [appliedTo,   setAppliedTo]   = useState(getTodayStr())
+    const [searchQuery, setSearchQuery] = useState('')
 
     // Guard: Super Admin only
     if (!isSuperAdmin) {
@@ -737,6 +1006,7 @@ export default function Bantuan() {
         const f = get30DaysAgoStr(), t = getTodayStr()
         setDateFrom(f); setDateTo(t)
         setAppliedFrom(f); setAppliedTo(t)
+        setSearchQuery('')
     }
 
     return (
@@ -770,7 +1040,11 @@ export default function Bantuan() {
                         <input
                             type="date"
                             value={dateFrom}
-                            onChange={e => setDateFrom(e.target.value)}
+                            onChange={e => {
+                                const val = e.target.value
+                                setDateFrom(val)
+                                if (val) setAppliedFrom(val)
+                            }}
                             max={dateTo}
                             className="w-full md:w-48 px-4 py-2.5 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#0b5cd5] focus:border-[#0b5cd5] transition-all"
                         />
@@ -780,18 +1054,37 @@ export default function Bantuan() {
                         <input
                             type="date"
                             value={dateTo}
-                            onChange={e => setDateTo(e.target.value)}
+                            onChange={e => {
+                                const val = e.target.value
+                                setDateTo(val)
+                                if (val) setAppliedTo(val)
+                            }}
                             min={dateFrom}
                             className="w-full md:w-48 px-4 py-2.5 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#0b5cd5] focus:border-[#0b5cd5] transition-all"
                         />
                     </div>
                     <div className="w-full md:w-auto flex-1">
-                        <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">Role</label>
-                        <select className="w-full md:w-56 px-4 py-2.5 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#0b5cd5] focus:border-[#0b5cd5] transition-all appearance-none cursor-pointer">
-                            <option>Semua Role</option>
-                            <option>Admin</option>
-                            <option>Personil</option>
-                        </select>
+                        <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">Cari Log</label>
+                        <div className="relative">
+                            <span className="material-symbols-outlined text-[18px] text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">search</span>
+                            <input
+                                type="text"
+                                value={searchQuery}
+                                onChange={e => setSearchQuery(e.target.value)}
+                                placeholder="Cari nama, proyek, tahapan, atau aktivitas..."
+                                className="w-full pl-9 pr-8 py-2.5 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#0b5cd5] focus:border-[#0b5cd5] transition-all"
+                            />
+                            {searchQuery && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSearchQuery('')}
+                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold"
+                                    title="Hapus pencarian"
+                                >
+                                    ✕
+                                </button>
+                            )}
+                        </div>
                     </div>
                     <div className="flex gap-4 w-full md:w-auto mt-4 md:mt-0">
                         <button
@@ -838,10 +1131,11 @@ export default function Bantuan() {
             </p>
 
             {/* Tab content */}
-            {activeTab === 'login'    && <TabLogin key={`login-${appliedFrom}-${appliedTo}`}       dateFrom={appliedFrom} dateTo={appliedTo} />}
-            {activeTab === 'activity' && <TabAktivitas key={`activity-${appliedFrom}-${appliedTo}`} dateFrom={appliedFrom} dateTo={appliedTo} />}
-            {activeTab === 'revision' && <TabRevisi key={`revision-${appliedFrom}-${appliedTo}`}   dateFrom={appliedFrom} dateTo={appliedTo} />}
-            {activeTab === 'approval' && <TabPersetujuan key={`approval-${appliedFrom}-${appliedTo}`} dateFrom={appliedFrom} dateTo={appliedTo} />}
+            {activeTab === 'login'    && <TabLogin key={`login-${appliedFrom}-${appliedTo}`}       dateFrom={appliedFrom} dateTo={appliedTo} searchQuery={searchQuery} />}
+            {activeTab === 'activity' && <TabAktivitas key={`activity-${appliedFrom}-${appliedTo}`} dateFrom={appliedFrom} dateTo={appliedTo} searchQuery={searchQuery} />}
+            {activeTab === 'revision' && <TabRevisi key={`revision-${appliedFrom}-${appliedTo}`}   dateFrom={appliedFrom} dateTo={appliedTo} searchQuery={searchQuery} />}
+            {activeTab === 'approval' && <TabPersetujuan key={`approval-${appliedFrom}-${appliedTo}`} dateFrom={appliedFrom} dateTo={appliedTo} searchQuery={searchQuery} />}
+            {activeTab === 'scores'   && <TabPerolehanSkor key={`scores-${appliedFrom}-${appliedTo}`} dateFrom={appliedFrom} dateTo={appliedTo} searchQuery={searchQuery} />}
         </div>
     )
 }

@@ -101,6 +101,9 @@ export default function ProjectDetail() {
         setLocalProgress(null)
         setIsEditingDescription(false)
         setEditingDescriptionValue('')
+        setStagePageCountInput(activeStage?.pageCount !== null && activeStage?.pageCount !== undefined ? String(activeStage.pageCount) : '')
+        setRuleScoreInput(null)
+        setRuleMultiplierInput(null)
 
         if (activeStage?.metadata) {
             setNipInput(activeStage.metadata.nip || '')
@@ -158,6 +161,27 @@ export default function ProjectDetail() {
     const [qcScore, setQcScore] = useState(0)
     const [revisionNote, setRevisionNote] = useState('')
     const [isApprovingQc, setIsApprovingQc] = useState(false)
+
+    // Checklist & self-completion states (Terbitan & Medsos)
+    const [checklistConfirmItem, setChecklistConfirmItem] = useState(null)
+    const [isSavingChecklist, setIsSavingChecklist] = useState(false)
+    const [isCompletingStage, setIsCompletingStage] = useState(false)
+
+    // Gatekeeper revision modal (Kendali Kualitas & Tinjauan Konten)
+    const [showGatekeeperRevModal, setShowGatekeeperRevModal] = useState(false)
+    const [gatekeeperTargetStageId, setGatekeeperTargetStageId] = useState('')
+    const [gatekeeperRevReason, setGatekeeperRevReason] = useState('')
+    const [isSendingGatekeeperRev, setIsSendingGatekeeperRev] = useState(false)
+
+    // Per-stage pageCount & locked score rule states (Penyuntingan, Tata Letak, Terjemahan)
+    const [stagePageCountInput, setStagePageCountInput] = useState('')
+    const [isSavingPageCount, setIsSavingPageCount] = useState(false)
+    const [ruleScoreInput, setRuleScoreInput] = useState(null)
+    const [ruleMultiplierInput, setRuleMultiplierInput] = useState(null)
+    const [isSavingScoreRule, setIsSavingScoreRule] = useState(false)
+    const [showUnlockRuleModal, setShowUnlockRuleModal] = useState(false)
+    const [unlockRuleReason, setUnlockRuleReason] = useState('')
+    const [isUnlockingRule, setIsUnlockingRule] = useState(false)
 
     // Next stage assignment
     const [nextStageIdx, setNextStageIdx] = useState('')
@@ -341,6 +365,53 @@ export default function ProjectDetail() {
     const isFlexibleCategory = !['terbitan', 'medsos', 'keuangan'].includes(project.category) || catObj?.custom === true
     const isLainnya = isFlexibleCategory
     const isTerbitan = project.category === 'terbitan'
+    const isSelfCompleteCategory = ['terbitan', 'medsos'].includes((project.category || '').toLowerCase())
+    const normActiveLabel = (activeStage?.label || '').trim().toLowerCase()
+    const isPerPageStage = isTerbitan && ['penyuntingan', 'tata letak naskah', 'terjemahkan', 'penyuntingan naskah terjemahan'].includes(normActiveLabel)
+    const isPrelimOnlyMode = isTataLetakTerbitan && activeStage?.score === 5
+    const matchedMasterStage = (() => {
+        if (!activeStage || !catObj) return null
+        const tStages = catObj?.typeStages?.[project.type] || []
+        const mStages = catObj?.stages || []
+        return [...tStages, ...mStages].find(m => m.label?.trim().toLowerCase() === normActiveLabel) || null
+    })()
+    const stagePerPageScore = (activeStage?.perPageScore !== null && activeStage?.perPageScore !== undefined)
+        ? Number(activeStage.perPageScore)
+        : Number(matchedMasterStage?.perPageScore || 0)
+    const stagePageMultiplier = activeStage?.pageMultiplier
+        ? Number(activeStage.pageMultiplier)
+        : (Number(matchedMasterStage?.pageMultiplier || 10) || 10)
+    const isScoreRuleUnlocked = activeStage?.scoreRuleUnlocked === true
+    const savedStagePageCount = (activeStage?.pageCount !== null && activeStage?.pageCount !== undefined)
+        ? Number(activeStage.pageCount)
+        : 0
+    const isQcOrTinjauanGatekeeper =
+        (project.category === 'terbitan' && normActiveLabel === 'kendali kualitas') ||
+        (project.category === 'medsos' && normActiveLabel === 'tinjauan konten')
+    const pendingPreviousRevisions = isQcOrTinjauanGatekeeper
+        ? stages.filter(s => s.order < (activeStage?.order || 0) && s.status === 'revision')
+        : []
+    const previousStagesForRevision = isQcOrTinjauanGatekeeper
+        ? stages.filter(s => s.order < (activeStage?.order || 0) && s.status !== 'draft')
+        : []
+    const masterChecklistItems = (() => {
+        if (!activeStage || !catObj) return []
+        const typeStages = catObj?.typeStages?.[project.type] || []
+        const mainStages = catObj?.stages || []
+        const matched = [...typeStages, ...mainStages].find(
+            m => m.label?.trim().toLowerCase() === activeStage.label?.trim().toLowerCase()
+        )
+        return Array.isArray(matched?.checklistItems) ? matched.checklistItems : []
+    })()
+    const activeChecklist = (Array.isArray(activeStage?.checklist) && activeStage.checklist.length > 0)
+        ? activeStage.checklist
+        : masterChecklistItems.map((item, idx) => ({
+            id: item.id || `chk-${activeStage?.id}-${idx}`,
+            text: item.text || item.label || '',
+            checked: false,
+        }))
+    const checkedChecklistCount = activeChecklist.filter(c => c.checked).length
+    const isChecklistComplete = activeChecklist.length === 0 || checkedChecklistCount === activeChecklist.length
     const isUserReviewer = isReviewer || currentUser?.isReviewer === true || currentUser?.is_reviewer === true || currentUser?.role === 'reviewer'
     
     // Helper untuk mengecek apakah tahapan ini milik user yang login (sebagai PJ atau Kolaborator)
@@ -711,8 +782,228 @@ export default function ProjectDetail() {
         setLocalProgress(null)
     }
 
-    // Admin: QC Approve
+    // Helper bersama: aktivasi tahapan berikutnya (DAG Terbitan / sequential) + auto-archive jika tahap terakhir
+    const activateNextStagesAndAutoArchive = async (completedStageId, successMessage = 'Tahapan berhasil diselesaikan!') => {
+        // Untuk Terbitan & Medsos (atau non-admin), aktivasi tahapan berikutnya & pembaruan deadline
+        // sudah ditangani langsung oleh backend di dalam transaksi StageService.updateStage (autoActivateStages)
+        // sehingga tidak memicu 403 Forbidden saat PJ menyelesaikan tahap yang dilanjutkan ke PJ lain.
+        if (isSelfCompleteCategory || !isAdmin) {
+            await refreshData();
+        } else if (isSequential) {
+            const completedIdx = stages.findIndex(s => s.id === completedStageId);
+            const nextDraft = stages.find((s, idx) => idx > completedIdx && s.status === 'draft');
+            if (nextDraft) {
+                const pjOverride = (!isSequentialPerPJ && project.singlePJ) ? activeStage.pjId : null;
+                const isPastDeadline = nextDraft.deadline && isOverdue(nextDraft);
+                const updatePayload = { status: 'active', ...(pjOverride ? { pjId: pjOverride } : {}) };
+                if (!nextDraft.deadline || isPastDeadline) {
+                    const hk = getStageDefaultHk(nextDraft.label);
+                    updatePayload.deadline = calculateWorkingDaysDate(new Date(), hk);
+                }
+                await updateStage(nextDraft.id, updatePayload);
+            }
+        }
+
+        const allOthersDone = stages.filter(s => s.id !== completedStageId && s.status !== 'done' && s.status !== 'archived').length === 0;
+        if (allOthersDone && !isFlexibleCategory) {
+            try {
+                await api.projects.update(project.id, { status: 'archived' });
+                showToast('Tahapan selesai. Proyek telah selesai sepenuhnya dan otomatis diarsipkan!', 'success');
+            } catch (err) {
+                console.error("Gagal mengarsipkan proyek otomatis", err);
+                showToast('Tahapan selesai, namun gagal mengarsipkan proyek.', 'warning');
+            }
+        } else {
+            showToast(successMessage, 'success');
+        }
+    };
+
+    // Per-stage pageCount & score rule handlers
+    const handleSaveStagePageCount = async () => {
+        if (!activeStage || isSavingPageCount) return
+        const parsed = parseInt(stagePageCountInput, 10)
+        if (isNaN(parsed) || parsed < 1) {
+            showToast('Jumlah halaman minimal 1 halaman!', 'error')
+            return
+        }
+        setIsSavingPageCount(true)
+        try {
+            await updateStage(activeStage.id, { pageCount: parsed })
+            showToast('Jumlah halaman & poin tahapan berhasil diperbarui!', 'success')
+        } catch (e) {
+            console.error(e)
+            showToast(e.message || 'Gagal menyimpan jumlah halaman.', 'error')
+        } finally {
+            setIsSavingPageCount(false)
+        }
+    }
+
+    const handleUnlockScoreRule = async () => {
+        if (!activeStage || isUnlockingRule) return
+        if (!unlockRuleReason.trim() || unlockRuleReason.trim().length < 3) {
+            showToast('Alasan wajib diisi minimal 3 karakter!', 'error')
+            return
+        }
+        setIsUnlockingRule(true)
+        try {
+            await api.stages.unlockScoreRule(activeStage.id, unlockRuleReason.trim())
+            await refreshData()
+            setRuleScoreInput(String(stagePerPageScore))
+            setRuleMultiplierInput(String(stagePageMultiplier))
+            setShowUnlockRuleModal(false)
+            setUnlockRuleReason('')
+            showToast('Kunci aturan skor dibuka! Alasan telah dicatat ke Catatan Proyek & Chat Admin/Reviewer.', 'success')
+        } catch (e) {
+            console.error(e)
+            showToast(e.message || 'Gagal membuka kunci aturan skor.', 'error')
+        } finally {
+            setIsUnlockingRule(false)
+        }
+    }
+
+    const handleSaveScoreRule = async () => {
+        if (!activeStage || isSavingScoreRule) return
+        const parsedScore = parseFloat(String(ruleScoreInput ?? stagePerPageScore).replace(',', '.'))
+        const parsedMult = parseInt(String(ruleMultiplierInput ?? stagePageMultiplier), 10)
+        if (isNaN(parsedScore) || parsedScore < 0) {
+            showToast('Skor tidak valid!', 'error')
+            return
+        }
+        if (isNaN(parsedMult) || parsedMult < 1) {
+            showToast('Kelipatan halaman minimal 1!', 'error')
+            return
+        }
+        setIsSavingScoreRule(true)
+        try {
+            await updateStage(activeStage.id, {
+                perPageScore: parsedScore,
+                pageMultiplier: parsedMult,
+            })
+            setRuleScoreInput(null)
+            setRuleMultiplierInput(null)
+            showToast('Aturan skor disimpan & kunci dikembalikan.', 'success')
+        } catch (e) {
+            console.error(e)
+            showToast(e.message || 'Gagal menyimpan aturan skor.', 'error')
+        } finally {
+            setIsSavingScoreRule(false)
+        }
+    }
+
+    // PJ (Terbitan & Medsos): Konfirmasi & simpan satu poin checklist
+    const handleConfirmChecklistItem = async () => {
+        if (!checklistConfirmItem || !activeStage || isSavingChecklist) return;
+        setIsSavingChecklist(true);
+        try {
+            const nextChecklist = activeChecklist.map(item =>
+                item.id === checklistConfirmItem.id
+                    ? {
+                        ...item,
+                        checked: true,
+                        checkedBy: currentUser?.id,
+                        checkedByName: currentUser?.name || 'PJ',
+                        checkedAt: new Date().toISOString(),
+                    }
+                    : item
+            );
+            await updateStage(activeStage.id, { checklist: nextChecklist });
+            setChecklistConfirmItem(null);
+            showToast('Poin checklist berhasil dikonfirmasi.', 'success');
+        } catch (e) {
+            console.error(e);
+            showToast(e.message || 'Gagal menyimpan checklist.', 'error');
+        } finally {
+            setIsSavingChecklist(false);
+        }
+    };
+
+    const handleUncheckChecklistItem = async (targetItem) => {
+        if (!activeStage || isSavingChecklist) return;
+        setIsSavingChecklist(true);
+        try {
+            const nextChecklist = activeChecklist.map(item =>
+                item.id === targetItem.id ? { id: item.id, text: item.text, checked: false } : item
+            );
+            await updateStage(activeStage.id, { checklist: nextChecklist });
+        } catch (e) {
+            console.error(e);
+            showToast('Gagal membatalkan centang checklist.', 'error');
+        } finally {
+            setIsSavingChecklist(false);
+        }
+    };
+
+    // PJ (Terbitan & Medsos): Selesaikan tahapan langsung tanpa approval admin reviewer
+    const handleCompleteStage = async () => {
+        if (!activeStage || isCompletingStage) return;
+        const finalLink = (resultLink !== null ? resultLink : activeStage.resultLink || '').trim();
+        if (!finalLink) {
+            showToast('Wajib mengisi dan menyimpan Link Hasil Kerja sebelum menyelesaikan tahapan!', 'error');
+            return;
+        }
+        if (resultLink !== null && resultLink !== (activeStage.resultLink || '') && resultLink !== '') {
+            showToast('Silakan klik "Simpan Link" terlebih dahulu agar link hasil kerja tersimpan!', 'warning');
+            return;
+        }
+        if (!isChecklistComplete) {
+            showToast('Harap centang seluruh poin checklist krusial terlebih dahulu!', 'error');
+            return;
+        }
+        if (pendingPreviousRevisions.length > 0) {
+            showToast(`Masih ada tahapan sebelumnya yang berstatus revisi (${pendingPreviousRevisions.map(s => s.label).join(', ')}).`, 'warning');
+            return;
+        }
+        setIsCompletingStage(true);
+        try {
+            await updateStage(activeStage.id, {
+                status: 'done',
+                progress: 100,
+                resultLink: finalLink,
+                submittedAt: new Date().toISOString(),
+            });
+            await activateNextStagesAndAutoArchive(activeStage.id, 'Tahapan berhasil diselesaikan!');
+            setLocalProgress(null);
+        } catch (e) {
+            console.error(e);
+            showToast(e.message || 'Gagal menyelesaikan tahapan.', 'error');
+        } finally {
+            setIsCompletingStage(false);
+        }
+    };
+
+    // Gatekeeper (Kendali Kualitas / Tinjauan Konten): Kembalikan tahapan sebelumnya untuk revisi
+    const handleSendGatekeeperRevision = async () => {
+        if (!activeStage || isSendingGatekeeperRev) return;
+        if (!gatekeeperTargetStageId) {
+            showToast('Pilih tahapan yang perlu direvisi!', 'error');
+            return;
+        }
+        if (!gatekeeperRevReason.trim() || gatekeeperRevReason.trim().length < 3) {
+            showToast('Catatan revisi wajib diisi (minimal 3 karakter)!', 'error');
+            return;
+        }
+        setIsSendingGatekeeperRev(true);
+        try {
+            await api.stages.sendRevisionFromQc(activeStage.id, gatekeeperTargetStageId, gatekeeperRevReason.trim());
+            await refreshData();
+            setShowGatekeeperRevModal(false);
+            setGatekeeperTargetStageId('');
+            setGatekeeperRevReason('');
+            showToast('Permintaan revisi berhasil dikirim ke PJ tahapan terkait!', 'success');
+        } catch (e) {
+            console.error(e);
+            showToast(e.message || 'Gagal mengirim revisi.', 'error');
+        } finally {
+            setIsSendingGatekeeperRev(false);
+        }
+    };
+
+    // Tata Letak (Terbitan): Ajukan Usulan ke PJ Penyuntingan
     const handleAjukanUsulan = async () => {
+        if (!isChecklistComplete) {
+            showToast('Harap centang semua poin checklist krusial sebelum mengajukan usulan!', 'error');
+            return;
+        }
         try {
             await updateStage(activeStage.id, { proposalStatus: 'pending', progress: 100 })
             setLocalProgress(100)
@@ -729,8 +1020,13 @@ export default function ProjectDetail() {
                     showToast('Harap konfirmasi poin terlebih dahulu', 'error')
                     return
                 }
-                await updateStage(activeStage.id, { proposalStatus: 'accepted', score: Number(usulanScore) })
-                showToast('Usulan diterima! Penata Letak kini dapat mengajukan review.', 'success')
+                await updateStage(activeStage.id, {
+                    status: 'done',
+                    proposalStatus: 'accepted',
+                    progress: 100,
+                    score: Number(usulanScore)
+                });
+                await activateNextStagesAndAutoArchive(activeStage.id, 'Usulan diterima & tahap Tata Letak Naskah selesai!');
             } else if (usulanAction === 'revise') {
                 if (!usulanNote.trim()) {
                     showToast('Catatan revisi tidak boleh kosong', 'error')
@@ -738,19 +1034,21 @@ export default function ProjectDetail() {
                 }
                 const existingNotes = Array.isArray(activeStage.notes) ? activeStage.notes : []
                 await updateStage(activeStage.id, { 
+                    status: 'revision',
                     proposalStatus: 'rejected',
+                    revisionReason: usulanNote.trim(),
                     notes: [
                         ...existingNotes,
-                        { from: currentUser?.name || 'Reviewer', text: `[Revisi Usulan] ${usulanNote.trim()}`, time: new Date().toISOString() }
+                        { from: currentUser?.name || 'PJ Penyuntingan', text: `[REVISI] ${usulanNote.trim()}`, time: new Date().toISOString() }
                     ]
                 })
-                showToast('Usulan dikembalikan untuk direvisi', 'success')
+                showToast('Tahapan dikembalikan ke Penata Letak untuk direvisi.', 'success')
             }
             setShowUsulanModal(false)
             setUsulanNote('')
         } catch (e) {
             console.error('Failed to submit usulan:', e)
-            showToast('Gagal memproses usulan', 'error')
+            showToast(e.message || 'Gagal memproses usulan', 'error')
         }
     }
 
@@ -766,19 +1064,14 @@ export default function ProjectDetail() {
             // 2. Activate next stage (only for sequential workflow)
             if (isSequential && nextStageIdx !== '' && stages[parseInt(nextStageIdx)]) {
                 const targetIdx = parseInt(nextStageIdx)
-                // Mark all intermediate stages as done (skipped)
                 for (let i = activeStageIdx + 1; i < targetIdx; i++) {
                     if (stages[i] && stages[i].status !== 'done' && stages[i].status !== 'archived') {
                         await updateStage(stages[i].id, { status: 'done', progress: 100 })
                     }
                 }
-                // Activate the selected stage (hanya jika belum done/archived)
                 const nextStage = stages[targetIdx]
                 if (nextStage.status !== 'done' && nextStage.status !== 'archived') {
-                    // Gunakan PJ baru jika dipilih, jika tidak pertahankan PJ lama dari database/state
-                    // (project.singlePJ akan mem-propagate PJ dari tahap sebelumnya)
                     const pjId = nextPjId || (project.singlePJ ? activeStage.pjId : nextStage.pjId)
-                    // Gunakan Deadline baru jika diisi, jika tidak pertahankan Deadline lama
                     const deadline = nextDeadline || nextStage.deadline
                     await updateStage(nextStage.id, {
                         status: 'active',
@@ -786,78 +1079,13 @@ export default function ProjectDetail() {
                         ...(deadline ? { deadline } : {})
                     })
                 }
-            } else if (isSequential) {
-                // --- CUSTOM HYBRID WORKFLOW UNTUK TERBITAN ---
-                if (project.category === 'terbitan') {
-                    let tempStages = stages.map(s => s.id === activeStage.id ? { ...s, status: 'done' } : s);
-                    
-                    const isStageDone = (exactLabel) => {
-                        const found = tempStages.find(s => s.label?.trim().toLowerCase() === exactLabel.toLowerCase());
-                        if (!found) return true;
-                        return found.status === 'done' || found.status === 'archived';
-                    };
-
-                    const shouldStageBeActive = (label) => {
-                        const norm = label.trim().toLowerCase();
-                        if (norm === 'kelengkapan naskah') return true;
-                        if (norm === 'pembuatan surat penerimaan terbitan') return isStageDone('kelengkapan naskah');
-                        if (norm === 'penyuntingan') return isStageDone('kelengkapan naskah');
-                        if (norm === 'tata letak naskah') return isStageDone('penyuntingan');
-                        if (norm === 'penginputan nomor induk penerbitan') return isStageDone('kelengkapan naskah');
-                        if (norm === 'desain sampul') return isStageDone('kelengkapan naskah');
-                        if (norm === 'pembuatan dummy') {
-                            return isStageDone('tata letak naskah') && isStageDone('desain sampul') && isStageDone('penginputan nomor induk penerbitan');
-                        }
-                        if (norm === 'kendali kualitas') {
-                            return isStageDone('pembuatan dummy') && isStageDone('pembuatan surat penerimaan terbitan');
-                        }
-                        if (norm === 'penerbitan isbn') {
-                            return isStageDone('kendali kualitas');
-                        }
-                        if (norm === 'pembuatan dummy final') {
-                            return isStageDone('penerbitan isbn');
-                        }
-                        if (norm === 'unggah ke sipena dan ipusnas') {
-                            return isStageDone('pembuatan dummy final');
-                        }
-                        if (norm === 'pembuatan surat keterangan terbit') {
-                            return isStageDone('unggah ke sipena dan ipusnas');
-                        }
-                        if (norm === 'serah terima karya cetak dan rekam') {
-                            return isStageDone('unggah ke sipena dan ipusnas');
-                        }
-                        // Type terjemahan
-                        if (norm === 'terjemahkan') return true;
-                        if (norm === 'penyuntingan naskah terjemahan') return isStageDone('terjemahkan');
-                        return false;
-                    };
-
-                    for (const stg of tempStages) {
-                        if (stg.status === 'draft' && shouldStageBeActive(stg.label)) {
-                            const isPastDeadline = stg.deadline && isOverdue(stg);
-                            const updatePayload = { status: 'active' };
-                            // Jika deadline belum ada atau sudah kadaluarsa di masa lalu, set deadline baru dari hari ini + HK
-                            if (!stg.deadline || isPastDeadline) {
-                                const hk = getStageDefaultHk(stg.label);
-                                updatePayload.deadline = calculateWorkingDaysDate(new Date(), hk);
-                            }
-                            await updateStage(stg.id, updatePayload);
-                            tempStages = tempStages.map(s => s.id === stg.id ? { ...s, ...updatePayload } : s);
-                        }
-                    }
-                } else {
-                    const nextDraft = stages.find((s, idx) => idx > activeStageIdx && s.status === 'draft')
-                    if (nextDraft) {
-                        const pjOverride = (!isSequentialPerPJ && project.singlePJ) ? activeStage.pjId : null
-                        const isPastDeadline = nextDraft.deadline && isOverdue(nextDraft);
-                        const updatePayload = { status: 'active', ...(pjOverride ? { pjId: pjOverride } : {}) };
-                        if (!nextDraft.deadline || isPastDeadline) {
-                            const hk = getStageDefaultHk(nextDraft.label);
-                            updatePayload.deadline = calculateWorkingDaysDate(new Date(), hk);
-                        }
-                        await updateStage(nextDraft.id, updatePayload)
-                    }
+                const allOthersDone = stages.filter(s => s.id !== activeStage.id && s.status !== 'done' && s.status !== 'archived').length === 0;
+                if (allOthersDone && !isFlexibleCategory) {
+                    await api.projects.update(project.id, { status: 'archived' }).catch(() => {});
                 }
+                showToast('Tahapan berhasil disetujui!', 'success');
+            } else {
+                await activateNextStagesAndAutoArchive(activeStage.id, 'Tahapan berhasil disetujui!');
             }
 
             addNotification({
@@ -871,21 +1099,6 @@ export default function ProjectDetail() {
             setNextStageIdx('')
             setNextPjId('')
             setNextDeadline('')
-            
-            // Pengecekan Tahapan Terakhir: Jika tidak ada lagi tahapan yang belum selesai, arsipkan proyek (hanya untuk kategori terstruktur seperti Terbitan/Medsos/Keuangan)
-            // Kategori fleksibel (Lainnya, Promosi, Bimtek, Deposit, dll) proses pengarsipannya MANUAL oleh user/admin
-            const allOthersDone = stages.filter(s => s.id !== activeStage.id && s.status !== 'done' && s.status !== 'archived').length === 0;
-            if (allOthersDone && !isFlexibleCategory) {
-                try {
-                    await api.projects.update(project.id, { status: 'archived' });
-                    showToast('Tahapan disetujui. Proyek telah selesai dan otomatis diarsipkan!', 'success');
-                } catch (err) {
-                    console.error("Gagal mengarsipkan proyek otomatis", err);
-                    showToast('Tahapan disetujui, namun gagal mengarsipkan proyek.', 'warning');
-                }
-            } else {
-                showToast('Tahapan berhasil disetujui!', 'success')
-            }
         } catch (e) {
             console.error(e)
             showToast(e.message || 'Gagal menyetujui tahapan.', 'error')
@@ -916,6 +1129,7 @@ export default function ProjectDetail() {
             // Then update status
             await updateStage(activeStage.id, {
                 status: 'revision',
+                proposalStatus: null,
                 progress: 25
             })
             addNotification({
@@ -2772,49 +2986,329 @@ export default function ProjectDetail() {
                                                     </button>
                                                 </div>
                                             )}
-                                            {/* Submit Proposal / Review Button — only at 100%, replaces Simpan Progress */}
-                                            {(localProgress === 100 || activeStage.progress === 100 || activeStage.proposalStatus === 'pending' || activeStage.proposalStatus === 'accepted') && activeStage.status !== 'review' && isMyStage && (
-                                                isTataLetakTerbitan && activeStage.proposalStatus !== 'accepted' ? (
-                                                    <button
-                                                        className="btn btn-warning btn-sm"
-                                                        style={{ marginTop: '0.5rem' }}
-                                                        onClick={() => {
-                                                            if (resultLink !== null && resultLink !== activeStage.resultLink && resultLink !== '') {
-                                                                showToast('Silakan klik "Simpan Progress" terlebih dahulu agar link hasil kerja tersimpan sebelum mengajukan usulan!', 'warning')
-                                                                return
-                                                            }
-                                                            if (!activeStage.resultLink && !resultLink) {
-                                                                showToast('Wajib mengisi dan menyimpan Link Hasil Kerja sebelum mengajukan usulan!', 'error')
-                                                                return
-                                                            }
-                                                            handleAjukanUsulan()
-                                                        }}
-                                                        disabled={activeStage.proposalStatus === 'pending'}
-                                                    >
-                                                        {activeStage.proposalStatus === 'pending' ? 'Usulan Sedang Diproses...' : 'Ajukan Usulan'}
-                                                    </button>
-                                                ) : (
-                                                    <button
-                                                        className="btn btn-warning btn-sm"
-                                                        style={{ marginTop: '0.5rem' }}
-                                                        onClick={() => {
-                                                            if (resultLink !== null && resultLink !== activeStage.resultLink && resultLink !== '') {
-                                                                showToast('Silakan klik "Simpan Progress" terlebih dahulu agar link hasil kerja tersimpan sebelum mengajukan review!', 'warning')
-                                                                return
-                                                            }
-                                                            setShowReviewConfirm(true)
-                                                        }}
-                                                    >
-                                                        Ajukan Review
-                                                    </button>
-                                                )
+                                            {/* Panel Jumlah Halaman & Aturan Skor Terkunci (Penyuntingan, Tata Letak, Terjemahan) */}
+                                            {isPerPageStage && activeStage.status !== 'done' && activeStage.status !== 'archived' && isMyStage && (
+                                                <div className="mt-4 mb-3 rounded-xl border border-slate-200 bg-white p-3.5 space-y-3 shadow-2xs">
+                                                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="material-symbols-outlined text-[18px] text-[#1c51a1]">calculate</span>
+                                                            <span className="text-xs font-bold text-slate-800 uppercase tracking-wide">
+                                                                Halaman Dikerjakan & Aturan Skor
+                                                            </span>
+                                                        </div>
+                                                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-[#1c51a1] border border-blue-100">
+                                                            {isPrelimOnlyMode
+                                                                ? 'Mode Prelim: 5 Poin'
+                                                                : `Perolehan: ${savedStagePageCount > 0 ? Math.round((savedStagePageCount / (stagePageMultiplier || 10)) * stagePerPageScore * 100) / 100 : 0} Poin`}
+                                                        </span>
+                                                    </div>
+
+                                                    {/* Input Jumlah Halaman */}
+                                                    {!isPrelimOnlyMode && (
+                                                        <div className="bg-slate-50/80 border border-slate-200/80 rounded-lg p-3">
+                                                            <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
+                                                                Jumlah Halaman yang Dikerjakan *
+                                                            </label>
+                                                            <div className="flex items-center gap-2 flex-wrap">
+                                                                <input
+                                                                    type="number"
+                                                                    min="1"
+                                                                    value={stagePageCountInput}
+                                                                    onChange={e => setStagePageCountInput(e.target.value)}
+                                                                    disabled={activeStage.proposalStatus === 'pending' || activeStage.status === 'review'}
+                                                                    placeholder="Contoh: 120"
+                                                                    className="w-40 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#1c51a1]"
+                                                                />
+                                                                <span className="text-xs text-slate-500">halaman</span>
+                                                                {String(stagePageCountInput || '') !== String(activeStage.pageCount ?? '') && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={handleSaveStagePageCount}
+                                                                        disabled={isSavingPageCount || activeStage.proposalStatus === 'pending'}
+                                                                        className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#1c51a1] text-white hover:bg-[#163d7a] disabled:opacity-50 transition-colors"
+                                                                    >
+                                                                        {isSavingPageCount ? 'Menyimpan...' : 'Simpan Halaman'}
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                            <p className="text-[10px] text-slate-500 mt-1.5">
+                                                                Wajib diisi dan disimpan sebelum menyelesaikan tahapan ini.
+                                                            </p>
+                                                        </div>
+                                                    )}
+
+                                                    {/* Aturan Skor Per Halaman (Terkunci Secara Default) */}
+                                                    <div className="bg-slate-50/80 border border-slate-200/80 rounded-lg p-3 space-y-2.5">
+                                                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                            <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1.5">
+                                                                <span className="material-symbols-outlined text-[15px] text-slate-500">
+                                                                    {isScoreRuleUnlocked ? 'lock_open' : 'lock'}
+                                                                </span>
+                                                                Aturan Skor Per Halaman
+                                                            </span>
+                                                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                                                isScoreRuleUnlocked
+                                                                    ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                                                                    : 'bg-slate-200/80 text-slate-700'
+                                                            }`}>
+                                                                {isScoreRuleUnlocked ? 'Terbuka (Silakan Ubah)' : 'Terkunci'}
+                                                            </span>
+                                                        </div>
+
+                                                        <div className="flex items-center gap-2 flex-wrap">
+                                                            <div className="flex items-center gap-1.5">
+                                                                <span className="text-[11px] text-slate-500">Skor</span>
+                                                                <input
+                                                                    type="number"
+                                                                    step="any"
+                                                                    min="0"
+                                                                    value={isScoreRuleUnlocked && ruleScoreInput !== null ? ruleScoreInput : stagePerPageScore}
+                                                                    onChange={e => setRuleScoreInput(e.target.value)}
+                                                                    disabled={!isScoreRuleUnlocked || activeStage.proposalStatus === 'pending'}
+                                                                    className={`w-20 rounded-lg px-2.5 py-1.5 text-xs font-bold border ${
+                                                                        isScoreRuleUnlocked
+                                                                            ? 'bg-white border-[#1c51a1] text-slate-900'
+                                                                            : 'bg-slate-100 border-slate-200 text-slate-500 cursor-not-allowed'
+                                                                    }`}
+                                                                />
+                                                            </div>
+                                                            <span className="text-xs font-semibold text-slate-500">poin per</span>
+                                                            <div className="flex items-center gap-1.5">
+                                                                <input
+                                                                    type="number"
+                                                                    min="1"
+                                                                    value={isScoreRuleUnlocked && ruleMultiplierInput !== null ? ruleMultiplierInput : stagePageMultiplier}
+                                                                    onChange={e => setRuleMultiplierInput(e.target.value)}
+                                                                    disabled={!isScoreRuleUnlocked || activeStage.proposalStatus === 'pending'}
+                                                                    className={`w-20 rounded-lg px-2.5 py-1.5 text-xs font-bold border ${
+                                                                        isScoreRuleUnlocked
+                                                                            ? 'bg-white border-[#1c51a1] text-slate-900'
+                                                                            : 'bg-slate-100 border-slate-200 text-slate-500 cursor-not-allowed'
+                                                                    }`}
+                                                                />
+                                                                <span className="text-[11px] text-slate-500">halaman</span>
+                                                            </div>
+
+                                                            {!isScoreRuleUnlocked ? (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        setUnlockRuleReason('');
+                                                                        setShowUnlockRuleModal(true);
+                                                                    }}
+                                                                    disabled={activeStage.proposalStatus === 'pending'}
+                                                                    className="ml-auto px-3 py-1.5 rounded-lg text-[11px] font-bold bg-white border border-slate-300 text-slate-700 hover:border-[#1c51a1] hover:text-[#1c51a1] transition-colors inline-flex items-center gap-1"
+                                                                >
+                                                                    <span className="material-symbols-outlined text-[14px]">lock_open</span>
+                                                                    Ubah Aturan
+                                                                </button>
+                                                            ) : (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={handleSaveScoreRule}
+                                                                    disabled={isSavingScoreRule}
+                                                                    className="ml-auto px-3 py-1.5 rounded-lg text-[11px] font-bold bg-[#1c51a1] text-white hover:bg-[#163d7a] transition-colors inline-flex items-center gap-1"
+                                                                >
+                                                                    <span className="material-symbols-outlined text-[14px]">lock</span>
+                                                                    {isSavingScoreRule ? 'Menyimpan...' : 'Simpan & Kunci'}
+                                                                </button>
+                                                            )}
+                                                        </div>
+
+                                                        {activeStage.scoreRuleUnlockReason && (
+                                                            <div className="text-[10px] text-slate-500 italic">
+                                                                Alasan perubahan terakhir: "{activeStage.scoreRuleUnlockReason}"
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                </div>
                                             )}
+
+                                            {/* Checklist Poin Krusial (Khusus Terbitan & Medsos atau tahapan yang punya checklist) */}
+                                            {activeChecklist.length > 0 && (
+                                                <div className="mt-4 mb-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                                                    <div className="flex items-center justify-between gap-2 mb-2.5">
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="material-symbols-outlined text-[18px] text-[#1c51a1]">fact_check</span>
+                                                            <span className="text-xs font-bold text-slate-800 uppercase tracking-wide">
+                                                                Checklist Poin Krusial
+                                                            </span>
+                                                        </div>
+                                                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                                            isChecklistComplete
+                                                                ? 'bg-emerald-100 text-emerald-700'
+                                                                : 'bg-amber-100 text-amber-800'
+                                                        }`}>
+                                                            {checkedChecklistCount} / {activeChecklist.length} Dicek
+                                                        </span>
+                                                    </div>
+                                                    <div className="space-y-2">
+                                                        {activeChecklist.map((chk, cIdx) => {
+                                                            const isChkLocked = activeStage.status === 'done' || activeStage.status === 'archived' || activeStage.proposalStatus === 'pending' || !isMyStage;
+                                                            return (
+                                                                <label
+                                                                    key={chk.id || cIdx}
+                                                                    className={`flex items-start gap-2.5 p-2.5 rounded-lg border transition-all ${
+                                                                        chk.checked
+                                                                            ? 'bg-emerald-50/60 border-emerald-200'
+                                                                            : 'bg-white border-slate-200 hover:border-[#1c51a1]/50'
+                                                                    } ${isChkLocked ? 'cursor-default opacity-80' : 'cursor-pointer'}`}
+                                                                >
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        checked={!!chk.checked}
+                                                                        disabled={isChkLocked || isSavingChecklist}
+                                                                        onChange={() => {
+                                                                            if (isChkLocked || isSavingChecklist) return;
+                                                                            if (!chk.checked) {
+                                                                                setChecklistConfirmItem(chk);
+                                                                            } else {
+                                                                                handleUncheckChecklistItem(chk);
+                                                                            }
+                                                                        }}
+                                                                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#1c51a1] focus:ring-[#1c51a1] cursor-pointer"
+                                                                    />
+                                                                    <div className="flex-1 min-w-0">
+                                                                        <div className={`text-xs leading-relaxed ${chk.checked ? 'text-slate-700 font-medium' : 'text-slate-800'}`}>
+                                                                            {chk.text}
+                                                                        </div>
+                                                                        {chk.checked && chk.checkedByName && (
+                                                                            <div className="text-[10px] text-emerald-700 mt-0.5">
+                                                                                Dicek oleh {chk.checkedByName}{chk.checkedAt ? ` · ${formatDateTime(chk.checkedAt)}` : ''}
+                                                                            </div>
+                                                                        )}
+                                                                    </div>
+                                                                </label>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            )}
+
+                                            {/* Gatekeeper Warning & Revisi Lintas-Tahap (Kendali Kualitas / Tinjauan Konten) */}
+                                            {isQcOrTinjauanGatekeeper && ['active', 'revision'].includes(activeStage.status) && (isMyStage || isAdmin) && (
+                                                <div className="mt-3 mb-3 rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 space-y-2.5">
+                                                    <div className="flex items-start justify-between gap-3 flex-wrap">
+                                                        <div className="min-w-0 flex-1">
+                                                            <div className="text-xs font-bold text-[#1c51a1] flex items-center gap-1.5">
+                                                                <span className="material-symbols-outlined text-[16px]">rule</span>
+                                                                <span>Kontrol Kualitas & Pengembalian Revisi</span>
+                                                            </div>
+                                                            <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                                                                Jika ditemukan kesalahan pada tahapan sebelumnya, kembalikan ke tahapan terkait untuk diperbaiki.
+                                                            </p>
+                                                        </div>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setGatekeeperTargetStageId(previousStagesForRevision[0]?.id || '');
+                                                                setGatekeeperRevReason('');
+                                                                setShowGatekeeperRevModal(true);
+                                                            }}
+                                                            disabled={previousStagesForRevision.length === 0}
+                                                            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-600 text-white hover:bg-rose-700 disabled:opacity-40 transition-all inline-flex items-center gap-1.5 shrink-0"
+                                                        >
+                                                            <span className="material-symbols-outlined text-[15px]">assignment_return</span>
+                                                            Kembalikan untuk Revisi
+                                                        </button>
+                                                    </div>
+                                                    {pendingPreviousRevisions.length > 0 && (
+                                                        <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-800 font-semibold">
+                                                            Menunggu perbaikan revisi pada tahap:{' '}
+                                                            {pendingPreviousRevisions.map(s => s.label).join(', ')}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
+
+                                            {/* Submit Proposal / Complete Stage / Review Button */}
+                                            {activeStage.status !== 'review' && activeStage.status !== 'done' && activeStage.status !== 'archived' && isMyStage && (() => {
+                                                const isProgress100 = localProgress === 100 || activeStage.progress === 100 || activeStage.proposalStatus === 'pending' || activeStage.proposalStatus === 'accepted';
+                                                const currentLinkVal = (resultLink !== null ? resultLink : activeStage.resultLink || '').trim();
+                                                const hasUnsavedLink = resultLink !== null && resultLink !== (activeStage.resultLink || '') && resultLink !== '';
+                                                const hasSavedLink = !!currentLinkVal && !hasUnsavedLink;
+                                                const hasUnsavedPageCount = isPerPageStage && !isPrelimOnlyMode && String(stagePageCountInput || '') !== String(activeStage.pageCount ?? '');
+                                                const hasValidPageCount = !isPerPageStage || isPrelimOnlyMode || (savedStagePageCount > 0 && !hasUnsavedPageCount);
+
+                                                if (isTataLetakTerbitan && activeStage.proposalStatus !== 'accepted') {
+                                                    const missingReasons = [];
+                                                    if (!isProgress100) missingReasons.push('pilih Progres 100%');
+                                                    if (!hasValidPageCount) missingReasons.push(hasUnsavedPageCount ? 'klik Simpan Halaman' : 'isi Jumlah Halaman');
+                                                    if (!isChecklistComplete) missingReasons.push(`centang ${activeChecklist.length} poin checklist`);
+                                                    if (!hasSavedLink) missingReasons.push(hasUnsavedLink ? 'klik Simpan Link' : 'isi Link Hasil Kerja');
+                                                    const canSubmitProposal = isProgress100 && hasValidPageCount && isChecklistComplete && hasSavedLink && activeStage.proposalStatus !== 'pending';
+
+                                                    return (
+                                                        <div style={{ marginTop: '0.75rem' }}>
+                                                            <button
+                                                                className="btn btn-warning btn-sm"
+                                                                onClick={handleAjukanUsulan}
+                                                                disabled={!canSubmitProposal}
+                                                            >
+                                                                {activeStage.proposalStatus === 'pending' ? 'Usulan Sedang Diproses...' : 'Ajukan Usulan'}
+                                                            </button>
+                                                            {missingReasons.length > 0 && activeStage.proposalStatus !== 'pending' && (
+                                                                <p className="text-[11px] text-amber-700 mt-1.5 font-medium">
+                                                                    Syarat aktif: {missingReasons.join(', ')}.
+                                                                </p>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                }
+
+                                                if (isSelfCompleteCategory) {
+                                                    const missingReasons = [];
+                                                    if (!isProgress100) missingReasons.push('pilih Progres 100%');
+                                                    if (!hasValidPageCount) missingReasons.push(hasUnsavedPageCount ? 'klik Simpan Halaman' : 'isi Jumlah Halaman');
+                                                    if (!isChecklistComplete) missingReasons.push(`centang ${activeChecklist.length} poin checklist`);
+                                                    if (!hasSavedLink) missingReasons.push(hasUnsavedLink ? 'klik Simpan Link' : 'isi Link Hasil Kerja');
+                                                    if (pendingPreviousRevisions.length > 0) missingReasons.push('tunggu revisi tahap sebelumnya selesai');
+                                                    const canComplete = isProgress100 && hasValidPageCount && isChecklistComplete && hasSavedLink && pendingPreviousRevisions.length === 0;
+
+                                                    return (
+                                                        <div style={{ marginTop: '0.75rem' }}>
+                                                            <button
+                                                                className="btn btn-success btn-sm inline-flex items-center gap-1.5"
+                                                                onClick={handleCompleteStage}
+                                                                disabled={isCompletingStage || !canComplete}
+                                                            >
+                                                                <span className="material-symbols-outlined text-[16px]">check_circle</span>
+                                                                {isCompletingStage ? 'Menyelesaikan...' : 'Selesaikan Tahapan'}
+                                                            </button>
+                                                            {missingReasons.length > 0 && (
+                                                                <p className="text-[11px] text-amber-700 mt-1.5 font-medium">
+                                                                    Syarat aktif: {missingReasons.join(', ')}.
+                                                                </p>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                }
+
+                                                if (isProgress100) {
+                                                    return (
+                                                        <button
+                                                            className="btn btn-warning btn-sm"
+                                                            style={{ marginTop: '0.5rem' }}
+                                                            onClick={() => {
+                                                                if (hasUnsavedLink) {
+                                                                    showToast('Silakan klik "Simpan Progress" terlebih dahulu agar link hasil kerja tersimpan sebelum mengajukan review!', 'warning')
+                                                                    return
+                                                                }
+                                                                setShowReviewConfirm(true)
+                                                            }}
+                                                        >
+                                                            Ajukan Review
+                                                        </button>
+                                                    );
+                                                }
+                                                return null;
+                                            })()}
                                             {(activeStage.status === 'review' || activeStage.proposalStatus === 'pending' || activeStage.proposalStatus === 'accepted') && (
                                                 <div style={{ marginTop: '0.5rem', fontSize: '0.75rem', color: activeStage.proposalStatus === 'accepted' ? '#15803d' : 'var(--warning)', fontWeight: 600 }}>
                                                     {activeStage.proposalStatus === 'accepted'
-                                                        ? '✓ Usulan telah diterima! Silakan klik "Ajukan Review" di atas untuk mengirimkan hasil kerja ke Admin.'
+                                                        ? '✓ Usulan telah diterima & tahap selesai.'
                                                         : (activeStage.proposalStatus === 'pending'
-                                                            ? '🔒 Progress terkunci di 100% — usulan sedang diproses oleh Reviewer (PJ Penyuntingan)'
+                                                            ? '🔒 Progress terkunci di 100% — usulan sedang ditinjau oleh PJ Penyuntingan'
                                                             : `🔒 Progress terkunci — sedang menunggu review admin${activeStage.submittedAt ? ` (Diajukan: ${formatDateTime(activeStage.submittedAt)})` : ''}`)}
                                                 </div>
                                             )}
@@ -2944,7 +3438,7 @@ export default function ProjectDetail() {
                         <div className="card" style={{ borderColor: 'var(--primary)' }}>
                             <div className="card-title" style={{ marginBottom: '0.75rem' }}>Panel Usulan Tata Letak</div>
                             <p style={{ fontSize: '0.85rem', marginBottom: '1rem', color: 'var(--text-secondary)' }}>
-                                Penata letak mengusulkan hasil kerja tata letak naskah dengan perolehan poin <strong>{getStageDynamicScore(project, activeStage, categoriesMap)}</strong> poin.
+                                Penata letak mengusulkan hasil kerja tata letak naskah dengan perolehan poin <strong>{getStageDynamicScore(project, activeStage, categoriesMap)}</strong> poin. Jika hasil sudah sesuai, selesaikan tahapan langsung.
                             </p>
                             <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                                 <button className="btn btn-success" onClick={() => {
@@ -2953,7 +3447,7 @@ export default function ProjectDetail() {
                                     setUsulanScore(getStageDynamicScore(project, activeStage, categoriesMap))
                                     setShowUsulanModal(true)
                                 }}>
-                                    Terima Usulan
+                                    Selesaikan Tahapan
                                 </button>
                                 <button className="btn btn-danger" onClick={() => { 
                                     setUsulanAction('revise')
@@ -2965,8 +3459,8 @@ export default function ProjectDetail() {
                         </div>
                     )}
 
-                    {/* QC Panel - Admin & Reviewer Only */}
-                    {canReviewStage && activeStage && (activeStage.status === 'review' || activeStage.status === 'done') && (
+                    {/* QC Panel - Admin & Reviewer Only (tidak lagi gerbang wajib untuk Terbitan & Medsos, kecuali status legacy 'review') */}
+                    {canReviewStage && activeStage && (activeStage.status === 'review' || (!isSelfCompleteCategory && activeStage.status === 'done')) && (
                         <div className="card" style={{ borderColor: 'var(--primary)' }}>
                             <div className="card-title" style={{ marginBottom: '0.75rem' }}>Panel QC</div>
 
@@ -3361,14 +3855,14 @@ export default function ProjectDetail() {
                 <div className="modal-overlay" onClick={() => setShowUsulanModal(false)}>
                     <div className="modal" onClick={e => e.stopPropagation()}>
                         <div className="modal-header">
-                            <h2>{usulanAction === 'accept' ? 'Terima Usulan' : 'Revisi Usulan'}</h2>
+                            <h2>{usulanAction === 'accept' ? 'Selesaikan Tahapan Tata Letak' : 'Revisi Usulan'}</h2>
                             <button className="modal-close" onClick={() => setShowUsulanModal(false)}>✕</button>
                         </div>
                         <div className="modal-body">
                             {usulanAction === 'accept' ? (
                                 <>
                                     <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1.25rem' }}>
-                                        Usulan tata letak akan <strong>diterima</strong>. Penata Letak dapat mengajukan Review setelah ini.
+                                        Hasil kerja tata letak akan disetujui dan tahapan <strong>Tata Letak Naskah</strong> langsung <strong>diselesaikan</strong>.
                                         <div style={{ marginTop: '0.75rem', background: 'var(--surface-hover)', padding: '0.75rem', borderRadius: 'var(--radius)', border: '1px solid var(--border)' }}>
                                             <div style={{ marginBottom: '0.25rem' }}>
                                                 <label className="form-label" style={{ marginBottom: '0.25rem' }}>Revisi Poin Tahapan</label>
@@ -3393,7 +3887,7 @@ export default function ProjectDetail() {
                                                 onChange={e => setUsulanConfirmed(e.target.checked)}
                                                 style={{ marginTop: '0.2rem' }}
                                             />
-                                            <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-body)' }}>Saya mengonfirmasi skor poin dan menerima usulan tata letak ini.</span>
+                                            <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-body)' }}>Saya mengonfirmasi skor poin dan hasil tata letak sudah sesuai untuk diselesaikan.</span>
                                         </label>
                                     </div>
                                 </>
@@ -3417,7 +3911,7 @@ export default function ProjectDetail() {
                                 onClick={handleUsulanSubmit}
                                 disabled={usulanAction === 'accept' && !usulanConfirmed}
                             >
-                                {usulanAction === 'accept' ? 'Terima Usulan' : 'Kirim Revisi'}
+                                {usulanAction === 'accept' ? 'Selesaikan Tahapan' : 'Kirim Revisi'}
                             </button>
                         </div>
                     </div>
@@ -3854,6 +4348,212 @@ export default function ProjectDetail() {
                     onConfirm={handleCropCoverConfirm}
                     onCancel={() => setCropModal(prev => ({ ...prev, isOpen: false, imageSrc: null }))}
                 />
+            )}
+
+            {/* Modern Clean Checklist Confirmation Modal */}
+            {checklistConfirmItem && (
+                <div
+                    className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in duration-150"
+                    onClick={() => !isSavingChecklist && setChecklistConfirmItem(null)}
+                >
+                    <div
+                        className="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-slate-200/90 overflow-hidden animate-in zoom-in-95 duration-150"
+                        onClick={e => e.stopPropagation()}
+                    >
+                        <div className="p-6">
+                            <div className="flex items-start gap-3.5">
+                                <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#1c51a1] flex items-center justify-center shrink-0 border border-blue-100">
+                                    <span className="material-symbols-outlined text-[22px]">verified_user</span>
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                    <h3 className="text-base font-extrabold text-slate-900 leading-snug">
+                                        Konfirmasi Pengecekan Poin
+                                    </h3>
+                                    <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                                        Apakah Anda yakin sudah mengecek poin ini dengan teliti?
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div className="mt-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs font-semibold text-slate-800 leading-relaxed">
+                                {checklistConfirmItem.text}
+                            </div>
+                        </div>
+
+                        <div className="px-6 py-4 bg-slate-50/70 border-t border-slate-100 flex items-center justify-end gap-2.5">
+                            <button
+                                type="button"
+                                onClick={() => setChecklistConfirmItem(null)}
+                                disabled={isSavingChecklist}
+                                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 transition-colors"
+                            >
+                                Belum, Periksa Lagi
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleConfirmChecklistItem}
+                                disabled={isSavingChecklist}
+                                className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-[#1c51a1] hover:bg-[#163d7a] transition-colors inline-flex items-center gap-1.5 shadow-sm"
+                            >
+                                <span className="material-symbols-outlined text-[15px]">check</span>
+                                {isSavingChecklist ? 'Menyimpan...' : 'Ya, Sudah Dicek'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Gatekeeper Cross-Stage Revision Modal (Kendali Kualitas & Tinjauan Konten) */}
+            {showGatekeeperRevModal && (
+                <div
+                    className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in duration-150"
+                    onClick={() => !isSendingGatekeeperRev && setShowGatekeeperRevModal(false)}
+                >
+                    <div
+                        className="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-slate-200/90 overflow-hidden animate-in zoom-in-95 duration-150"
+                        onClick={e => e.stopPropagation()}
+                    >
+                        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                            <div className="flex items-center gap-2.5">
+                                <div className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100">
+                                    <span className="material-symbols-outlined text-[18px]">assignment_return</span>
+                                </div>
+                                <h3 className="text-sm font-extrabold text-slate-900">
+                                    Kembalikan Hasil Kerja untuk Revisi
+                                </h3>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => !isSendingGatekeeperRev && setShowGatekeeperRevModal(false)}
+                                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg"
+                            >
+                                <span className="material-symbols-outlined text-[18px]">close</span>
+                            </button>
+                        </div>
+
+                        <div className="p-6 space-y-4">
+                            <div>
+                                <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                                    Pilih Tahapan Tujuan Revisi
+                                </label>
+                                <select
+                                    value={gatekeeperTargetStageId}
+                                    onChange={e => setGatekeeperTargetStageId(e.target.value)}
+                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#1c51a1]"
+                                >
+                                    {previousStagesForRevision.map(stg => (
+                                        <option key={stg.id} value={stg.id}>
+                                            Tahap {stg.order}: {stg.label} {stg.pj?.name ? `(${stg.pj.name})` : ''}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                                    Catatan / Alasan Revisi
+                                </label>
+                                <textarea
+                                    rows={4}
+                                    value={gatekeeperRevReason}
+                                    onChange={e => setGatekeeperRevReason(e.target.value)}
+                                    placeholder="Jelaskan detail kesalahan atau bagian yang harus diperbaiki oleh PJ tahapan tersebut..."
+                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 focus:outline-none focus:border-[#1c51a1]"
+                                />
+                            </div>
+                        </div>
+
+                        <div className="px-6 py-4 bg-slate-50/70 border-t border-slate-100 flex items-center justify-end gap-2.5">
+                            <button
+                                type="button"
+                                onClick={() => setShowGatekeeperRevModal(false)}
+                                disabled={isSendingGatekeeperRev}
+                                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 transition-colors"
+                            >
+                                Batal
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleSendGatekeeperRevision}
+                                disabled={isSendingGatekeeperRev || !gatekeeperTargetStageId || gatekeeperRevReason.trim().length < 3}
+                                className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-40 transition-colors inline-flex items-center gap-1.5 shadow-sm"
+                            >
+                                <span className="material-symbols-outlined text-[15px]">send</span>
+                                {isSendingGatekeeperRev ? 'Mengirim...' : 'Kirim Permintaan Revisi'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Modal Buka Kunci Aturan Skor Per Halaman */}
+            {showUnlockRuleModal && (
+                <div
+                    className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in duration-150"
+                    onClick={() => !isUnlockingRule && setShowUnlockRuleModal(false)}
+                >
+                    <div
+                        className="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-slate-200/90 overflow-hidden animate-in zoom-in-95 duration-150"
+                        onClick={e => e.stopPropagation()}
+                    >
+                        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                            <div className="flex items-center gap-2.5">
+                                <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center border border-amber-200">
+                                    <span className="material-symbols-outlined text-[18px]">lock_open</span>
+                                </div>
+                                <h3 className="text-sm font-extrabold text-slate-900">
+                                    Buka Kunci Aturan Skor
+                                </h3>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => !isUnlockingRule && setShowUnlockRuleModal(false)}
+                                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg"
+                            >
+                                <span className="material-symbols-outlined text-[18px]">close</span>
+                            </button>
+                        </div>
+
+                        <div className="p-6 space-y-3">
+                            <p className="text-xs text-slate-600 leading-relaxed">
+                                Jelaskan alasan perubahan aturan skor per halaman. Alasan ini akan tercatat di <strong>Catatan Proyek</strong> dan dikirim ke <strong>Chat Personal Admin & Reviewer</strong>.
+                            </p>
+                            <div>
+                                <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                                    Alasan Perubahan Aturan *
+                                </label>
+                                <textarea
+                                    rows={4}
+                                    value={unlockRuleReason}
+                                    onChange={e => setUnlockRuleReason(e.target.value)}
+                                    placeholder="Contoh: Naskah memiliki banyak tabel/rumus kompleks sehingga perlu penyesuaian bobot skor per 10 halaman..."
+                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 focus:outline-none focus:border-[#1c51a1]"
+                                    autoFocus
+                                />
+                            </div>
+                        </div>
+
+                        <div className="px-6 py-4 bg-slate-50/70 border-t border-slate-100 flex items-center justify-end gap-2.5">
+                            <button
+                                type="button"
+                                onClick={() => setShowUnlockRuleModal(false)}
+                                disabled={isUnlockingRule}
+                                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 transition-colors"
+                            >
+                                Batal
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleUnlockScoreRule}
+                                disabled={isUnlockingRule || unlockRuleReason.trim().length < 3}
+                                className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-[#1c51a1] hover:bg-[#163d7a] disabled:opacity-40 transition-colors inline-flex items-center gap-1.5 shadow-sm"
+                            >
+                                <span className="material-symbols-outlined text-[15px]">lock_open</span>
+                                {isUnlockingRule ? 'Membuka...' : 'Simpan & Buka Kunci'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
             )}
 
             <Toast message={toast.message} type={toast.type} open={toast.open} onClose={closeToast} />

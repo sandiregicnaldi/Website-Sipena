@@ -6,13 +6,15 @@ export default function PjActionAlertModal({
     revisions = [],
     proposals = [],
     reviews = [],
+    initialTab = null,
     navigate,
     projectRoutePrefix = '/admin/manajemen/proyek/',
 }) {
     const totalUrgent = revisions.length + proposals.length + reviews.length;
 
-    // Default tab: pilih tab pertama yang memiliki item
+    // Default tab: gunakan initialTab jika ditentukan, jika tidak pilih tab pertama yang memiliki item
     const getInitialTab = () => {
+        if (initialTab) return initialTab;
         if (revisions.length > 0) return 'revisions';
         if (proposals.length > 0) return 'proposals';
         if (reviews.length > 0) return 'reviews';
@@ -26,7 +28,7 @@ export default function PjActionAlertModal({
         if (isOpen) {
             setActiveTab(getInitialTab());
         }
-    }, [isOpen, revisions.length, proposals.length, reviews.length]);
+    }, [isOpen, initialTab, revisions.length, proposals.length, reviews.length]);
 
     if (!isOpen || totalUrgent === 0) return null;
 

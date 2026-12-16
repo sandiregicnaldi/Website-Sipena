@@ -40,6 +40,8 @@ router.patch("/stages/:id", StageController.update);
 router.delete("/stages/:id", requireAuth, StageController.delete);
 router.patch("/stages/:id/notes", requirePJOrAdmin, StageController.addNote);
 router.patch("/stages/:id/request-revision", requireAuth, StageController.requestRevision);
+router.post("/stages/:id/send-revision", requireAuth, StageController.sendRevisionFromQc);
+router.post("/stages/:id/unlock-score-rule", requireAuth, StageController.unlockScoreRule);
 router.patch("/stages/:id/result-link", requireAdmin, StageController.updateResultLink);
 router.get("/stages/candidates-by-label", StageController.getCandidatesByLabel);
 router.get("/stages/:id/candidates", StageController.getCandidates);
