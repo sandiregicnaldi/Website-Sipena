@@ -39,11 +39,12 @@
 }
 
 .tentang-hero-title {
-  font-family: 'Poppins', sans-serif;
-  font-size: clamp(2rem, 4vw, 3rem);
-  font-weight: 900;
+  font-family: var(--font-display);
+  font-size: var(--fs-page-h1);
+  font-weight: 700;
+  letter-spacing: -0.02em;
   color: #fff;
-  line-height: 1.15;
+  line-height: 1.2;
   margin-bottom: 1.25rem;
 }
 
@@ -52,10 +53,11 @@
 }
 
 .tentang-hero-desc {
-  font-size: 1.05rem;
-  color: #94a3b8;
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  color: #cbd5e1;
   line-height: 1.7;
-  max-width: 600px;
+  max-width: 60ch;
 }
 
 /* ── Visi Misi ─────────────────────────────────────── */
@@ -120,9 +122,9 @@
 .tentang-stat-item:hover { transform: translateY(-4px); box-shadow: var(--shadow-md); }
 
 .tentang-stat-value {
-  font-family: 'Poppins', sans-serif;
+  font-family: var(--font-display);
   font-size: 2.5rem;
-  font-weight: 900;
+  font-weight: 700;
   color: var(--accent-color);
   line-height: 1;
 }

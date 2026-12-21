@@ -76,7 +76,7 @@ export const auth = betterAuth({
             "https://sipena.perpusnas.go.id",
             "https://admin.sipena.perpusnas.go.id",
             "https://manajemen.sipena.perpusnas.go.id",
-            "https://*.vercel.app",
+            ...(process.env.VERCEL_FRONTEND_URL ? [process.env.VERCEL_FRONTEND_URL] : []),
         ];
         // Tambahkan semua port localhost yang mungkin dipakai Vite saat dev
         for (let port = 5173; port <= 5180; port++) {
@@ -97,17 +97,17 @@ export const auth = betterAuth({
             role: {
                 type: "string",
                 defaultValue: "pengunjung",
-                input: true,
+                input: false,
             },
             status: {
                 type: "string",
                 defaultValue: "active",
-                input: true,
+                input: false,
             },
             isReviewer: {
                 type: "boolean",
                 defaultValue: false,
-                input: true,
+                input: false,
             },
             avatarInitials: {
                 type: "string",

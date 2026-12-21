@@ -30,7 +30,9 @@
 }
 
 .dashboard-title {
-  font-size: 2rem;
+  font-family: var(--font-display);
+  font-size: clamp(1.75rem, 3vw, 2.15rem);
+  font-weight: 700;
   color: var(--text-primary);
   margin-bottom: 0.35rem;
 }

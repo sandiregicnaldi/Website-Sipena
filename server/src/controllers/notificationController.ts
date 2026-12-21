@@ -18,7 +18,9 @@ export const NotificationController = {
 
     async markRead(req: Request, res: Response) {
         try {
-            await NotificationService.markAsRead(req.params.id as string);
+            const userId = req.user?.id;
+            if (!userId) return res.status(401).json({ error: "Unauthorized" });
+            await NotificationService.markAsRead(req.params.id as string, userId);
             res.json({ success: true });
         } catch (error) {
             res.status(500).json({ error: "Failed to update notification" });

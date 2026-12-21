@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useDialog } from '../context/DialogContext';
-import { Mail, Lock, ArrowRight, User, MapPin, Calendar, Briefcase, Building2, ChevronDown, ShieldAlert, Eye, EyeOff } from 'lucide-react';
+import { Mail, Lock, ArrowRight, ArrowLeft, HelpCircle, User, MapPin, Calendar, Briefcase, Building2, ChevronDown, ShieldAlert, Eye, EyeOff } from 'lucide-react';
 import CaptchaChallenge from '../components/CaptchaChallenge';
 import { isTrialDemoMode, TRIAL_DEMO_ACCOUNTS } from '../utils/trialDemoMode';
 import './LoginPage.css';
@@ -196,8 +196,10 @@ const INITIAL_FORM = {
 };
 
 const LoginPage = () => {
-  const [mode, setMode] = useState('login');          // 'login' | 'register'
+  const [mode, setMode] = useState('login');          // 'login' | 'register' | 'forgot'
   const [form, setForm] = useState({ email: '', password: '', ...INITIAL_FORM });
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotSubmitted, setForgotSubmitted] = useState(false);
 
   // ── Proteksi Brute Force & CAPTCHA (Selalu Aktif) ─────────
   const captchaRef = useRef(null);
@@ -500,14 +502,43 @@ const LoginPage = () => {
     setCaptchaError('');
     setLoginError('');
     setUnverifiedEmail('');
+    if (newMode === 'forgot') {
+      setForgotSubmitted(false);
+      setForgotEmail(form.email || '');
+    }
+  };
+
+  const handleForgotPassword = async (e) => {
+    e.preventDefault();
+    const targetEmail = forgotEmail.trim();
+    if (!targetEmail) return;
+    setIsSubmitting(true);
+    setLoginError('');
+    try {
+      const backendBase = (import.meta.env.VITE_BACKEND_URL || '').replace(/\/+$/, '');
+      await fetch(`${backendBase}/api/auth/forget-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          email: targetEmail,
+          redirectTo: `${window.location.origin}/reset-password`,
+        }),
+      });
+      // Response uniformity: selalu tampilkan pesan sukses agar tidak membocorkan status email
+      setForgotSubmitted(true);
+    } catch (err) {
+      setLoginError('Gagal menghubungi server. Silakan coba beberapa saat lagi.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   if (user) {
     const dest = getDestinationPath(user);
     return (
-      <main className="login-page">
-        <div className="login-container">
-          <div className="login-card" style={{ textAlign: 'center', padding: '2.5rem 1.75rem' }}>
+      <main className="login-pending-wrap">
+        <div className="login-pending-card">
             <div style={{
               width: 56, height: 56, borderRadius: '50%', background: '#eff6ff',
               color: '#2563eb', display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -548,36 +579,70 @@ const LoginPage = () => {
               </button>
             </div>
           </div>
-        </div>
       </main>
     );
   }
 
   return (
-    <main className="login-page">
-      <div className="login-container">
-        <div className="login-card">
+    <main className="login-split-page">
+      {/* ── LEFT PANEL: Foto Gedung Perpustakaan Nasional RI ── */}
+      <section className="login-hero-panel" aria-label="Gedung Perpustakaan Nasional RI">
+        <div className="login-hero-overlay" />
+        <div className="login-hero-content">
+          <div className="login-hero-eyebrow">PERPUSNAS PRESS • PENERBIT RESMI PERPUSTAKAAN NASIONAL RI</div>
+          <h1 className="login-hero-title">
+            Layanan penerbitan,
+            <br />
+            dalam satu akses.
+          </h1>
+          <p className="login-hero-subtitle">
+            Akses katalog buku, pengajuan naskah, dan layanan penerbitan Anda melalui Sistem Informasi Penerbitan.
+          </p>
+        </div>
+      </section>
 
-          {/* Header */}
+      {/* ── RIGHT PANEL: Form Login / Daftar ── */}
+      <section className={`login-form-panel ${mode === 'register' ? 'is-register' : ''}`}>
+        <div className="login-form-inner">
+
+          {/* Brand Header */}
+          <div className="login-brand-bar">
+            <img
+              src="/images/logo-perpusnas-press.png"
+              alt="Logo Perpusnas Press"
+              className="login-brand-logo"
+              onError={(e) => { e.currentTarget.style.display = 'none'; }}
+            />
+            <span className="login-brand-divider" />
+            <span className="login-brand-name">Perpusnas Press, Penerbit Resmi Perpustakaan Nasional RI</span>
+          </div>
+
+          {/* Heading */}
           <div className="login-header">
-            <h2>{mode === 'login' ? 'Masuk ke Sistem' : 'Buat Akun Baru'}</h2>
+            <div className="login-system-label">SISTEM INFORMASI PENERBITAN</div>
+            <h2>
+              {mode === 'login' ? 'Selamat datang' : mode === 'register' ? 'Buat akun baru' : 'Reset kata sandi'}
+            </h2>
             <p>
               {mode === 'login'
-                ? 'Silakan masuk untuk dapat mengunduh buku dan memberikan ulasan.'
-                : 'Lengkapi data berikut untuk mendaftar sebagai anggota SIPena.'}
+                ? 'Masuk ke akun SiPena untuk mengakses layanan penerbitan Anda.'
+                : mode === 'register'
+                ? 'Lengkapi data berikut untuk mendaftar sebagai anggota SiPena.'
+                : 'Masukkan email terdaftar Anda untuk menerima tautan pengaturan ulang kata sandi.'}
             </p>
           </div>
 
-          {/* Mode Switch (Login / Daftar) */}
-          <div className="mode-toggle">
-            <button className={`mode-btn ${mode === 'login' ? 'active' : ''}`} onClick={() => switchMode('login')}>
-              Masuk
-            </button>
-            <button className={`mode-btn ${mode === 'register' ? 'active' : ''}`} onClick={() => switchMode('register')}>
-              Daftar
-            </button>
-          </div>
-
+          {/* Mode Switch (Masuk / Daftar) */}
+          {mode !== 'forgot' && (
+            <div className="mode-toggle">
+              <button type="button" className={`mode-btn ${mode === 'login' ? 'active' : ''}`} onClick={() => switchMode('login')}>
+                Masuk
+              </button>
+              <button type="button" className={`mode-btn ${mode === 'register' ? 'active' : ''}`} onClick={() => switchMode('register')}>
+                Daftar
+              </button>
+            </div>
+          )}
 
           {/* ── LOGIN FORM ──────────────────────────────────── */}
           {mode === 'login' && (
@@ -588,13 +653,12 @@ const LoginPage = () => {
                   background: '#eff6ff',
                   border: '1px solid #bfdbfe',
                   color: '#1e3a8a',
-                  padding: '10px 14px',
-                  borderRadius: '8px',
-                  fontSize: '0.82rem',
-                  marginBottom: '14px',
+                  padding: '10px 12px',
+                  borderRadius: '10px',
+                  fontSize: '0.8rem',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '8px',
+                  gap: '7px',
                 }}>
                   <div style={{ fontWeight: 700 }}>Mode Trial Vercel — Pilih Akun Cepat</div>
                   {TRIAL_DEMO_ACCOUNTS.map((acc) => (
@@ -610,7 +674,7 @@ const LoginPage = () => {
                         borderTop: '1px solid #dbeafe',
                       }}
                     >
-                      <div style={{ fontSize: '0.76rem', color: '#1d4ed8', lineHeight: 1.35 }}>
+                      <div style={{ fontSize: '0.75rem', color: '#1d4ed8', lineHeight: 1.35 }}>
                         <strong>{acc.role === 'admin' ? 'Super Admin' : 'Pengunjung'}</strong>: {acc.email}
                         <div style={{ color: '#475569' }}>Sandi: <strong>{acc.password}</strong></div>
                       </div>
@@ -618,12 +682,12 @@ const LoginPage = () => {
                         type="button"
                         onClick={() => fillCredentials(acc.email, acc.password)}
                         style={{
-                          background: acc.role === 'admin' ? '#1c51a1' : '#0f766e',
+                          background: acc.role === 'admin' ? '#0066dc' : '#0f766e',
                           color: '#fff',
                           border: 'none',
                           borderRadius: '6px',
                           padding: '5px 10px',
-                          fontSize: '0.74rem',
+                          fontSize: '0.73rem',
                           fontWeight: 600,
                           cursor: 'pointer',
                           whiteSpace: 'nowrap',
@@ -642,12 +706,11 @@ const LoginPage = () => {
                   border: '1px solid #fca5a5',
                   color: '#991b1b',
                   padding: '10px 14px',
-                  borderRadius: '8px',
-                  fontSize: '0.85rem',
+                  borderRadius: '10px',
+                  fontSize: '0.84rem',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '8px',
-                  marginBottom: '14px',
                   lineHeight: '1.4',
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -664,9 +727,9 @@ const LoginPage = () => {
                         background: '#dc2626',
                         color: '#fff',
                         border: 'none',
-                        borderRadius: '4px',
+                        borderRadius: '6px',
                         padding: '5px 12px',
-                        fontSize: '0.8rem',
+                        fontSize: '0.78rem',
                         fontWeight: 600,
                         cursor: 'pointer',
                       }}
@@ -676,6 +739,7 @@ const LoginPage = () => {
                   )}
                 </div>
               )}
+
               <InputField
                 icon={Mail}
                 label="Email"
@@ -683,11 +747,12 @@ const LoginPage = () => {
                 name="email"
                 id="login-email"
                 autoComplete="username email"
-                placeholder="contoh@email.com"
+                placeholder="nama@email.com"
                 value={form.email}
                 onChange={handleChange}
                 required
               />
+
               <InputField
                 icon={Lock}
                 label="Kata Sandi"
@@ -701,77 +766,92 @@ const LoginPage = () => {
                 required
               />
 
-              {/* Checkbox Ingat Saya (Simpan Kredensial Otomatis) */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '-4px', marginBottom: '8px', fontSize: '0.85rem' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', color: '#475569', userSelect: 'none' }}>
+              {/* CAPTCHA Box */}
+              <div className="login-captcha-box">
+                <div className="login-captcha-title">Kode CAPTCHA</div>
+                <CaptchaChallenge
+                  ref={captchaRef}
+                  onVerifyChange={setCaptchaData}
+                  isError={!!captchaError}
+                  errorMessage={captchaError}
+                />
+              </div>
+
+              {/* Ingat saya & Lupa kata sandi */}
+              <div className="login-meta-row">
+                <label className="login-remember-label" htmlFor="rememberMe">
                   <input
                     type="checkbox"
                     name="rememberMe"
                     id="rememberMe"
                     checked={rememberMe}
                     onChange={(e) => setRememberMe(e.target.checked)}
-                    style={{ cursor: 'pointer', width: '16px', height: '16px', accentColor: '#2563eb' }}
                   />
-                  <span>Ingat email saya di perangkat ini</span>
+                  <span>Ingat saya</span>
                 </label>
-              </div>
-
-              {/* CAPTCHA Selalu Aktif */}
-              <CaptchaChallenge
-                ref={captchaRef}
-                onVerifyChange={setCaptchaData}
-                isError={!!captchaError}
-                errorMessage={captchaError}
-              />
-
-              <button type="submit" className="btn btn-primary login-btn" disabled={isSubmitting}>
-                {isSubmitting ? 'Memeriksa Keamanan...' : 'Masuk'} <ArrowRight size={18} />
-              </button>
-              <p className="switch-link">
-                Belum punya akun?{' '}
-                <button type="button" className="link-btn" onClick={() => switchMode('register')}>
-                  Daftar di sini
+                <button
+                  type="button"
+                  className="login-guide-link"
+                  onClick={() => switchMode('forgot')}
+                  style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit' }}
+                >
+                  Lupa kata sandi?
                 </button>
-              </p>
-              <div className="info-note" style={{marginTop:'0.75rem', flexDirection:'column', alignItems:'stretch'}}>
-                <div style={{display:'flex', alignItems:'center', gap:'6px', marginBottom:'4px'}}>
-                  <span>🔑</span>
-                  <strong style={{fontSize:'0.8rem', color:'#1e40af'}}>Pilih Akun Testing (Klik untuk Isi Otomatis):</strong>
-                </div>
-                <div style={{display:'flex', flexDirection:'column', gap:'0.35rem'}}>
-                  {[
-                    { label: 'Super Admin', email: 'admin@perpusnas.go.id', pass: 'adminpassword123', role: 'admin' },
-                    { label: 'Reviewer (QC)', email: 'personil@dev.local', pass: 'developer123', role: 'reviewer' },
-                    { label: 'Personil Redaksi', email: 'editor@penerbitan.com', pass: 'password123', role: 'personil' },
-                    { label: 'Penulis', email: 'penulis@sipena.id', pass: 'penulis123', role: 'penulis' },
-                    { label: 'Pengunjung', email: 'pengunjung@sipena.id', pass: 'pengunjung123', role: 'pengunjung' },
-                  ].map(acc => (
-                    <button
-                      key={acc.email}
-                      type="button"
-                      onClick={() => fillCredentials(acc.email, acc.pass)}
-                      style={{
-                        textAlign: 'left',
-                        background: form.email === acc.email ? '#dbeafe' : 'transparent',
-                        border: '1px solid #bfdbfe',
-                        borderRadius: '4px',
-                        padding: '5px 8px',
-                        cursor: 'pointer',
-                        fontSize: '0.75rem',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        color: '#1e3a8a',
-                        transition: 'background 0.15s',
-                      }}
-                      title={`Klik untuk otomatis mengisi email & kata sandi ${acc.label}`}
-                    >
-                      <span><strong>{acc.label}:</strong> {acc.email}</span>
-                      <span style={{color: '#64748b', fontFamily: 'monospace'}}>({acc.pass})</span>
-                    </button>
-                  ))}
-                </div>
               </div>
+
+              <button type="submit" className="login-btn" disabled={isSubmitting}>
+                {isSubmitting ? 'Memeriksa Keamanan...' : 'Masuk'} <ArrowRight size={17} />
+              </button>
+
+              {/* Bottom Links */}
+              <div className="login-bottom-links">
+                <span>
+                  Belum punya akun?{' '}
+                  <button type="button" className="link-btn" onClick={() => switchMode('register')}>
+                    Daftar
+                  </button>
+                </span>
+                <Link to="/" className="login-back-home">
+                  <ArrowLeft size={14} /> Kembali ke beranda
+                </Link>
+              </div>
+
+              {import.meta.env.DEV && !isTrialDemoMode() && (
+                <details className="login-dev-details">
+                  <summary>🔑 Akun Testing Lokal (Klik untuk isi cepat)</summary>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', marginTop: '0.5rem' }}>
+                    {[
+                      { label: 'Super Admin', email: 'admin@perpusnas.go.id', pass: 'adminpassword123', role: 'admin' },
+                      { label: 'Reviewer (QC)', email: 'personil@dev.local', pass: 'developer123', role: 'reviewer' },
+                      { label: 'Personil Redaksi', email: 'editor@penerbitan.com', pass: 'password123', role: 'personil' },
+                      { label: 'Penulis', email: 'penulis@sipena.id', pass: 'penulis123', role: 'penulis' },
+                      { label: 'Pengunjung', email: 'pengunjung@sipena.id', pass: 'pengunjung123', role: 'pengunjung' },
+                    ].map(acc => (
+                      <button
+                        key={acc.email}
+                        type="button"
+                        onClick={() => fillCredentials(acc.email, acc.pass)}
+                        style={{
+                          textAlign: 'left',
+                          background: form.email === acc.email ? '#dbeafe' : '#ffffff',
+                          border: '1px solid #cbd5e1',
+                          borderRadius: '6px',
+                          padding: '5px 8px',
+                          cursor: 'pointer',
+                          fontSize: '0.74rem',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          color: '#1e3a8a',
+                        }}
+                      >
+                        <span><strong>{acc.label}:</strong> {acc.email}</span>
+                        <span style={{ color: '#64748b', fontFamily: 'monospace' }}>({acc.pass})</span>
+                      </button>
+                    ))}
+                  </div>
+                </details>
+              )}
             </form>
           )}
 
@@ -780,20 +860,90 @@ const LoginPage = () => {
             <form className="login-form" onSubmit={handleRegister}>
               <div className="register-section-label">Data Pendaftaran Anggota</div>
               <CommonRegisterFields form={form} onChange={handleChange} setForm={setForm} showAddress={true} />
-              <button type="submit" className="btn btn-primary login-btn" disabled={isSubmitting}>
-                {isSubmitting ? 'Memproses Pendaftaran...' : 'Daftar Sekarang'} <ArrowRight size={18} />
+              <button type="submit" className="login-btn" disabled={isSubmitting}>
+                {isSubmitting ? 'Memproses Pendaftaran...' : 'Daftar Sekarang'} <ArrowRight size={17} />
               </button>
-              <p className="switch-link">
-                Sudah punya akun?{' '}
-                <button type="button" className="link-btn" onClick={() => switchMode('login')}>
-                  Masuk di sini
-                </button>
-              </p>
+              <div className="login-bottom-links">
+                <span>
+                  Sudah punya akun?{' '}
+                  <button type="button" className="link-btn" onClick={() => switchMode('login')}>
+                    Masuk di sini
+                  </button>
+                </span>
+                <Link to="/" className="login-back-home">
+                  <ArrowLeft size={14} /> Kembali ke beranda
+                </Link>
+              </div>
             </form>
           )}
 
+          {/* ── FORGOT PASSWORD FORM ─────────────────────────── */}
+          {mode === 'forgot' && (
+            <form className="login-form" onSubmit={handleForgotPassword}>
+              {loginError && (
+                <div style={{
+                  background: '#fee2e2',
+                  border: '1px solid #fca5a5',
+                  color: '#991b1b',
+                  padding: '10px 14px',
+                  borderRadius: '10px',
+                  fontSize: '0.84rem',
+                  lineHeight: 1.4,
+                }}>
+                  {loginError}
+                </div>
+              )}
+
+              {forgotSubmitted ? (
+                <div style={{
+                  background: '#f0fdf4',
+                  border: '1px solid #bbf7d0',
+                  color: '#166534',
+                  padding: '14px 16px',
+                  borderRadius: '12px',
+                  fontSize: '0.88rem',
+                  lineHeight: 1.55,
+                }}>
+                  <strong>Permintaan Terkirim!</strong> Jika email <strong>{forgotEmail}</strong> terdaftar di SiPena, tautan untuk mengatur ulang kata sandi telah dikirimkan ke kotak masuk Anda.
+                </div>
+              ) : (
+                <>
+                  <InputField
+                    icon={Mail}
+                    label="Email Terdaftar"
+                    type="email"
+                    name="forgotEmail"
+                    id="forgot-email"
+                    autoComplete="email"
+                    placeholder="nama@email.com"
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                    required
+                  />
+                  <button type="submit" className="login-btn" disabled={isSubmitting}>
+                    {isSubmitting ? 'Mengirim Tautan...' : 'Kirim Tautan Reset'} <ArrowRight size={17} />
+                  </button>
+                </>
+              )}
+
+              <div className="login-bottom-links">
+                <button type="button" className="link-btn" onClick={() => switchMode('login')}>
+                  ← Kembali ke halaman masuk
+                </button>
+                <Link to="/panduan-penerbitan" className="login-guide-link">
+                  Panduan masuk <HelpCircle size={14} />
+                </Link>
+              </div>
+            </form>
+          )}
+
+          {/* Footer Copyright */}
+          <div className="login-panel-footer">
+            © 2026 Perpustakaan Nasional RI • SiPena.
+          </div>
+
         </div>
-      </div>
+      </section>
     </main>
   );
 };

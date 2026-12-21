@@ -49,8 +49,9 @@ const corsOptions: cors.CorsOptions = {
         if (origin === "https://sipena.perpusnas.go.id") return callback(null, true);
         if (origin === "https://admin.sipena.perpusnas.go.id") return callback(null, true);
         if (origin === "https://manajemen.sipena.perpusnas.go.id") return callback(null, true);
-        // Allow any Vercel preview deployment URL (for trial purposes)
-        if (origin.endsWith(".vercel.app")) return callback(null, true);
+        // Allow only explicit SiPena Vercel preview/production deployments (not arbitrary *.vercel.app)
+        if (process.env.VERCEL_FRONTEND_URL && origin === process.env.VERCEL_FRONTEND_URL) return callback(null, true);
+        if (origin.endsWith(".vercel.app") && origin.includes("website-sipena")) return callback(null, true);
         // Allow localhost for local development (5173 for manajemen, 5174 for sipena)
         if (origin.startsWith("http://localhost")) return callback(null, true);
         // Allow LAN/intranet IP addresses
@@ -183,8 +184,11 @@ app.post(
     }
 );
 
-// Endpoint aktivasi / verifikasi email langsung (mendukung dev mode & pengujian lokal)
+// Endpoint aktivasi / verifikasi email langsung (HANYA aktif di non-production untuk pengujian lokal)
 app.post("/api/auth/verify-email-direct", express.json(), async (req: express.Request, res: express.Response) => {
+    if (process.env.NODE_ENV === "production") {
+        return res.status(404).json({ error: "Not found" });
+    }
     try {
         const email = (req.body?.email || "").trim().toLowerCase();
         if (!email) {

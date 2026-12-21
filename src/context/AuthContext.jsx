@@ -171,14 +171,12 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const register = async (formData, role) => {
+  const register = async (formData) => {
     try {
       const { data, error } = await authClient.signUp.email({
         email: formData.email,
         password: formData.password || "default123", // Butuh password untuk daftar asli
         name: formData.namaLengkap,
-        role: role,
-        status: role === 'pegawai' ? 'pending' : 'active',
         tempatLahir: formData.tempatLahir,
         tanggalLahir: formData.tanggalLahir,
         pekerjaan: formData.status, // Form pake name="status" untuk pekerjaan (pelajar/mahasiswa/dll)

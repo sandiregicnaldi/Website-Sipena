@@ -236,7 +236,7 @@ export const DialogProvider = ({ children }) => {
                   fontWeight: 700,
                   color: '#0f172a',
                   lineHeight: 1.3,
-                  fontFamily: 'Poppins, Inter, sans-serif',
+                  fontFamily: 'var(--font-sans, Inter, system-ui, sans-serif)',
                 }}
               >
                 {modalState.title}

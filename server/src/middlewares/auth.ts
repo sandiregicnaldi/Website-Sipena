@@ -30,7 +30,7 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
         });
 
         if (session?.user) {
-            const role = (session.user as any).role || "personil";
+            const role = (session.user as any).role || "pengunjung";
             const isReviewer = (session.user as any).isReviewer === true || role === "admin" || role === "reviewer";
             const isSuperAdmin = role === "admin";
 

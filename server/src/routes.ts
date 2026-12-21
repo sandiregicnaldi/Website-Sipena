@@ -21,44 +21,44 @@ const router = Router();
 
 // Auth Routes are now handled in index.ts directly
 
-// Projects
-router.get("/projects", ProjectController.getAll);
-router.post("/projects", ProjectController.create);
-router.get("/projects/archived", ProjectController.getArchived);
-router.get("/projects/trash", ProjectController.getTrash);
-router.post("/projects/:id/duplicate", requireAuth, ProjectController.duplicate);
-router.get("/projects/:id", ProjectController.getOne);
-router.patch("/projects/:id/restore", ProjectController.restore);
+// Projects (Internal Manajemen Penerbitan — wajib staff aktif / Admin)
+router.get("/projects", requirePJOrAdmin, ProjectController.getAll);
+router.post("/projects", requirePJOrAdmin, ProjectController.create);
+router.get("/projects/archived", requirePJOrAdmin, ProjectController.getArchived);
+router.get("/projects/trash", requirePJOrAdmin, ProjectController.getTrash);
+router.post("/projects/:id/duplicate", requirePJOrAdmin, ProjectController.duplicate);
+router.get("/projects/:id", requirePJOrAdmin, ProjectController.getOne);
+router.patch("/projects/:id/restore", requirePJOrAdmin, ProjectController.restore);
 router.delete("/projects/:id/hard-delete", requireAdmin, ProjectController.hardDelete);
-router.patch("/projects/:id", ProjectController.update);
-router.delete("/projects/:id", ProjectController.delete);
+router.patch("/projects/:id", requirePJOrAdmin, ProjectController.update);
+router.delete("/projects/:id", requirePJOrAdmin, ProjectController.delete);
 
-// Stages
-router.post("/stages", StageController.create);
-router.post("/stages/:id/claim", requireAuth, StageController.claim);
-router.patch("/stages/:id", StageController.update);
-router.delete("/stages/:id", requireAuth, StageController.delete);
+// Stages (Internal Manajemen Penerbitan — wajib staff aktif / Admin)
+router.post("/stages", requirePJOrAdmin, StageController.create);
+router.post("/stages/:id/claim", requirePJOrAdmin, StageController.claim);
+router.patch("/stages/:id", requirePJOrAdmin, StageController.update);
+router.delete("/stages/:id", requirePJOrAdmin, StageController.delete);
 router.patch("/stages/:id/notes", requirePJOrAdmin, StageController.addNote);
-router.patch("/stages/:id/request-revision", requireAuth, StageController.requestRevision);
-router.post("/stages/:id/send-revision", requireAuth, StageController.sendRevisionFromQc);
-router.post("/stages/:id/unlock-score-rule", requireAuth, StageController.unlockScoreRule);
+router.patch("/stages/:id/request-revision", requirePJOrAdmin, StageController.requestRevision);
+router.post("/stages/:id/send-revision", requirePJOrAdmin, StageController.sendRevisionFromQc);
+router.post("/stages/:id/unlock-score-rule", requirePJOrAdmin, StageController.unlockScoreRule);
 router.patch("/stages/:id/result-link", requireAdmin, StageController.updateResultLink);
-router.get("/stages/candidates-by-label", StageController.getCandidatesByLabel);
-router.get("/stages/:id/candidates", StageController.getCandidates);
-router.post("/stages/auto-assign-preview", requireAuth, StageController.autoAssignPreview);
-router.patch("/projects/:id/stages/reorder", requireAuth, StageController.reorder);
+router.get("/stages/candidates-by-label", requirePJOrAdmin, StageController.getCandidatesByLabel);
+router.get("/stages/:id/candidates", requirePJOrAdmin, StageController.getCandidates);
+router.post("/stages/auto-assign-preview", requirePJOrAdmin, StageController.autoAssignPreview);
+router.patch("/projects/:id/stages/reorder", requirePJOrAdmin, StageController.reorder);
 
 
-// NIP
-router.get("/nip/history", NipController.getHistory);
-router.post("/nip/generate", NipController.generate);
-router.delete("/nip/:id", NipController.deleteOne);
+// NIP (Internal Manajemen Penerbitan)
+router.get("/nip/history", requirePJOrAdmin, NipController.getHistory);
+router.post("/nip/generate", requirePJOrAdmin, NipController.generate);
+router.delete("/nip/:id", requirePJOrAdmin, NipController.deleteOne);
 router.post("/nip/reset", requireAdmin, NipController.reset);
 
-// Notifications
-router.get("/notifications", NotificationController.getForUser);
-router.patch("/notifications/:id/read", NotificationController.markRead);
-router.patch("/notifications/read-all", NotificationController.markAllRead);
+// Notifications (Wajib login; data di-scope ke req.user.id)
+router.get("/notifications", requireAuth, NotificationController.getForUser);
+router.patch("/notifications/:id/read", requireAuth, NotificationController.markRead);
+router.patch("/notifications/read-all", requireAuth, NotificationController.markAllRead);
 
 // Admin - User Management
 router.get("/admin/users", requirePJOrAdmin, AdminController.getUsers);
@@ -70,10 +70,10 @@ router.delete("/admin/users/:id", requireAdmin, AdminController.deleteUser);
 // Admin - Logs
 router.get("/admin/logs", requireAdmin, LogController.getLogs);
 
-// Documents
-router.get("/documents", DocumentController.getAll);
+// Documents (Internal Manajemen Penerbitan)
+router.get("/documents", requirePJOrAdmin, DocumentController.getAll);
 router.post("/documents", requireAdmin, DocumentController.create);
-router.get("/documents/trash/all", DocumentController.getTrash); // Use /trash/all to avoid conflict with :id if needed, but /trash is fine since it's above :id if we put it above. Wait, /documents/:id doesn't exist for GET, so /documents/trash is fine.
+router.get("/documents/trash/all", requirePJOrAdmin, DocumentController.getTrash); // Use /trash/all to avoid conflict with :id if needed, but /trash is fine since it's above :id if we put it above. Wait, /documents/:id doesn't exist for GET, so /documents/trash is fine.
 router.patch("/documents/:id/restore", requireAdmin, DocumentController.restore);
 router.delete("/documents/:id/hard-delete", requireAdmin, DocumentController.hardDelete);
 router.delete("/documents/:id", requireAdmin, DocumentController.delete);
@@ -84,29 +84,29 @@ router.patch("/profile", requireAuth, ProfileController.updateProfile);
 router.patch("/profile/skills", requireAuth, ProfileController.updateSkills);
 router.post("/profile/change-password", requireAuth, ProfileController.changePassword);
 
-// Uploads
-router.post("/upload", requireAuth, UploadController.uploadSingle, UploadController.handleUpload);
-router.post("/upload/cover", requireAuth, UploadController.uploadCover, UploadController.handleUploadCover);
-router.post("/upload/document", requireAuth, UploadController.uploadDocument, UploadController.handleUploadDocument);
-router.post("/upload/certificate", requireAuth, UploadController.uploadCertificate, UploadController.handleUploadCertificate);
+// Uploads (Internal upload wajib staff aktif / Admin; avatar boleh semua user login)
+router.post("/upload", requirePJOrAdmin, UploadController.uploadSingle, UploadController.handleUpload);
+router.post("/upload/cover", requirePJOrAdmin, UploadController.uploadCover, UploadController.handleUploadCover);
+router.post("/upload/document", requirePJOrAdmin, UploadController.uploadDocument, UploadController.handleUploadDocument);
+router.post("/upload/certificate", requirePJOrAdmin, UploadController.uploadCertificate, UploadController.handleUploadCertificate);
 router.post("/upload/avatar", requireAuth, UploadController.uploadAvatar, UploadController.handleUploadAvatar);
 
-// Telegram
-router.get("/telegram/status", requireAuth, TelegramController.getStatus);
-router.get("/telegram/link-token", requireAuth, TelegramController.getLinkToken);
-router.delete("/telegram/unlink", requireAuth, TelegramController.unlink);
+// Telegram (Internal Manajemen Penerbitan)
+router.get("/telegram/status", requirePJOrAdmin, TelegramController.getStatus);
+router.get("/telegram/link-token", requirePJOrAdmin, TelegramController.getLinkToken);
+router.delete("/telegram/unlink", requirePJOrAdmin, TelegramController.unlink);
 router.post("/telegram/webhook", TelegramController.webhook); // Public — called by Telegram servers
 
 // Settings (categories, dll) — DISIMPAN DI DATABASE, bukan localStorage
-router.get("/settings/categories", requireAuth, SettingsController.getCategories);
+router.get("/settings/categories", requirePJOrAdmin, SettingsController.getCategories);
 router.put("/settings/categories", requireAdmin, SettingsController.saveCategories);
-router.get("/settings/stage-deadlines", requireAuth, SettingsController.getStageDeadlines);
+router.get("/settings/stage-deadlines", requirePJOrAdmin, SettingsController.getStageDeadlines);
 router.put("/settings/stage-deadlines", requireAdmin, SettingsController.saveStageDeadlines);
 
 
-// Rankings — data produktivitas global, dapat diakses semua user login
-router.get("/rankings/productivity", requireAuth, RankingsController.getProductivityRankings);
-router.get("/rankings/workload", requireAuth, RankingsController.getWorkload);
+// Rankings — data produktivitas internal tim redaksi
+router.get("/rankings/productivity", requirePJOrAdmin, RankingsController.getProductivityRankings);
+router.get("/rankings/workload", requirePJOrAdmin, RankingsController.getWorkload);
 
 import { 
     SipenaContentController, 
@@ -117,16 +117,16 @@ import {
     SipenaReportsController
 } from "./controllers/sipenaController";
 
-// Chat & Messaging
-router.get("/chat/conversations", requireAuth, ChatController.getConversations);
-router.post("/chat/direct", requireAuth, ChatController.getOrCreateDirectConversation);
-router.post("/chat/groups", requireAuth, ChatController.createGroup);
-router.delete("/chat/conversations/:id", requireAuth, ChatController.deleteConversation);
-router.get("/chat/conversations/:id/messages", requireAuth, ChatController.getMessages);
-router.post("/chat/conversations/:id/messages", requireAuth, ChatController.sendMessage);
-router.delete("/chat/messages/:id", requireAuth, ChatController.deleteMessage);
-router.get("/chat/unread-summary", requireAuth, ChatController.getUnreadSummary);
-router.get("/chat/users", requireAuth, ChatController.getUsersForChat);
+// Chat & Messaging (Internal Manajemen Penerbitan)
+router.get("/chat/conversations", requirePJOrAdmin, ChatController.getConversations);
+router.post("/chat/direct", requirePJOrAdmin, ChatController.getOrCreateDirectConversation);
+router.post("/chat/groups", requirePJOrAdmin, ChatController.createGroup);
+router.delete("/chat/conversations/:id", requirePJOrAdmin, ChatController.deleteConversation);
+router.get("/chat/conversations/:id/messages", requirePJOrAdmin, ChatController.getMessages);
+router.post("/chat/conversations/:id/messages", requirePJOrAdmin, ChatController.sendMessage);
+router.delete("/chat/messages/:id", requirePJOrAdmin, ChatController.deleteMessage);
+router.get("/chat/unread-summary", requirePJOrAdmin, ChatController.getUnreadSummary);
+router.get("/chat/users", requirePJOrAdmin, ChatController.getUsersForChat);
 
 // ==========================================
 // SIPENA ROUTES (Website Public & Admin SiPena)

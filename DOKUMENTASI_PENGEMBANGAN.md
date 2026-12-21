@@ -2906,3 +2906,35 @@ Sumber: repo `dasbor-penerbitan2` commit `26a60c3`, bagian estafet revisi dari `
 - **Backend TypeScript** (`tsc -p server/tsconfig.json --noEmit`): Lulus tanpa galat (`0 errors`).
 - **Frontend Vite** (`npm run build`): Lulus tanpa galat (`exit code 0`, `built in 2m 34s`).
 
+
+---
+
+## BAB 56: Penyeragaman Tipografi Editorial (`Lora` + `Inter`), Hardening Keamanan Pintu Tunggal, & Reset Kata Sandi Mandiri (21 Desember 2026)
+
+### A. Penyeragaman Tipografi Publik (Opsi A — Editorial Literary)
+- Memuat Google Fonts **Lora** (serif untuk seluruh judul editorial/katalog) dan **Inter** (sans-serif untuk teks isi, navigasi, tombol, dan metadata) di `index.html` serta variabel CSS `--font-display` & `--font-sans` di `src/index.css`.
+- Menghapus seluruh sisa referensi font `Poppins` dan menyeragamkan tipografi pada seluruh halaman & komponen publik (`HeroCarousel`, `BookRow`, `BookSection`, `FeaturedAuthors`, `EventSection`, `Header`, `Footer`, `BooksPage`, `AuthorsPage`, `EventsPage`, `BookDetail`, `AuthorProfile`, `EventDetail`, `FAQPage`, `TentangKami`, `PanduanPenerbitan`, `LoginPage`, `AuthorDashboard`, `DialogContext`).
+
+### B. Hardening Keamanan Akses Pintu Tunggal & Audit Global
+1. **Tutup Privilege Escalation Sign-Up (`server/src/auth.ts` & `src/context/AuthContext.jsx`):**
+   - Mengubah `role`, `status`, dan `isReviewer` pada `user.additionalFields` Better Auth menjadi `input: false` agar pendaftaran publik terkunci pada `pengunjung` / `active` dan tidak dapat dimanipulasi lewat payload API.
+2. **Kunci Seluruh Endpoint Internal Manajemen (`server/src/routes.ts`):**
+   - Menerapkan middleware `requirePJOrAdmin` pada seluruh endpoint internal (`/projects*`, `/stages*`, `/nip*`, `/documents*`, `/upload` non-avatar, `/telegram/*` kecuali webhook, `/settings/*`, `/rankings/*`, `/chat/*`) serta `requireAuth` pada `/notifications*`, sambil mempertahankan `requireAdmin` untuk aksi sensitif dan akses publik/pembaca pada katalog, profil, avatar, sertifikat, dan pengajuan naskah.
+3. **Tutup Bypass Verifikasi Email di Production & Hardening CORS (`server/src/index.ts` & `server/src/auth.ts`):**
+   - Endpoint `POST /api/auth/verify-email-direct` kini mengembalikan `404` secara otomatis ketika `NODE_ENV === "production"`.
+   - Menghapus wildcard terbuka `*.vercel.app` dari CORS & `trustedOrigins`, membatasi hanya ke deployment `website-sipena` atau `VERCEL_FRONTEND_URL` eksplisit.
+4. **Perbaikan Guard & Least-Privilege Tambahan:**
+   - Menambahkan import `Navigate` yang hilang pada `src/pages/admin/manajemen/ManagementLayout.jsx`.
+   - Mengubah fallback peran di `server/src/middlewares/auth.ts` dari `"personil"` menjadi `"pengunjung"` (*fail-closed*).
+   - Menambahkan pembatasan kepemilikan `userId` pada `NotificationController.markRead` & `NotificationService.markAsRead`.
+   - Membatasi tampilan panel *Akun Testing Lokal* di `src/pages/LoginPage.jsx` hanya untuk mode development (`import.meta.env.DEV`).
+
+### C. Fitur Lupa Kata Sandi Mandiri & Template Lingkungan
+- Menambahkan mode **"Lupa kata sandi?"** pada `src/pages/LoginPage.jsx` (mengirim permintaan ke `POST /api/auth/forget-password` dengan *response uniformity*).
+- Membuat halaman baru `src/pages/ResetPasswordPage.jsx` dan mendaftarkan rute `/reset-password` di `src/App.jsx`.
+- Menambahkan `server/.env.example` sebagai panduan konfigurasi environment production (termasuk `RESEND_API_KEY` dan `VERCEL_FRONTEND_URL`).
+
+### D. Verifikasi Build
+- **Backend TypeScript** (`tsc -p server/tsconfig.json --noEmit`): Lulus tanpa galat (`0 errors`).
+- **Frontend Static Analysis** (`npm run lint` / `oxlint`): Lulus (`0 errors` pada 181 file).
+- **Frontend Vite** (`npm run build`): Lulus tanpa galat (`exit code 0`, `built in 1m 17s`).

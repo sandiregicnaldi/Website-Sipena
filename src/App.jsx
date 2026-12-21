@@ -15,6 +15,7 @@ import TentangKami from './pages/TentangKami';
 import FAQPage from './pages/FAQPage';
 import PanduanPenerbitan from './pages/PanduanPenerbitan';
 import VerifyEmailPage from './pages/VerifyEmailPage';
+import ResetPasswordPage from './pages/ResetPasswordPage';
 import AdminLayout from './pages/admin/AdminLayout';
 import ManagementLayout from './pages/admin/manajemen/ManagementLayout';
 import ScrollToTop from './components/ScrollToTop';
@@ -57,11 +58,14 @@ function App() {
                     {/* ── Admin SiPena Portal ── */}
                     <Route path="/admin/*" element={<AdminLayout />} />
 
+                    {/* ── Standalone Auth Page (Full-screen Split Layout) ── */}
+                    <Route path="/login" element={<LoginPage />} />
+
                     {/* ── Public routes (Header + Footer via PublicLayout) ── */}
                     <Route element={<PublicLayout />}>
                       <Route path="/"            element={<Home />} />
-                      <Route path="/login"       element={<LoginPage />} />
                       <Route path="/verify-email" element={<VerifyEmailPage />} />
+                      <Route path="/reset-password" element={<ResetPasswordPage />} />
                       <Route path="/buku"        element={<BooksPage />} />
                       <Route path="/buku/:id"    element={<BookDetail />} />
                       <Route path="/penulis"     element={<AuthorsPage />} />

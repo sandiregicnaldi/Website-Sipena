@@ -37,20 +37,24 @@
 }
 
 .faq-hero-title {
-  font-family: 'Poppins', sans-serif;
-  font-size: clamp(2rem, 4vw, 3rem);
-  font-weight: 900;
+  font-family: var(--font-display);
+  font-size: var(--fs-page-h1);
+  font-weight: 700;
+  letter-spacing: -0.02em;
   color: #fff;
-  line-height: 1.15;
+  line-height: 1.2;
   margin-bottom: 1rem;
 }
 
 .faq-hero-title span { color: #60a5fa; }
 
 .faq-hero-desc {
+  font-family: var(--font-sans);
   font-size: 1rem;
-  color: #94a3b8;
-  margin-bottom: 2rem;
+  line-height: 1.65;
+  color: #cbd5e1;
+  max-width: 60ch;
+  margin: 0 auto 2rem;
 }
 
 /* Search */
@@ -224,7 +228,8 @@
 
 .faq-cta-card h2 {
   font-size: 1.6rem;
-  font-family: 'Poppins', sans-serif;
+  font-family: var(--font-display);
+  font-weight: 700;
   color: #fff;
   margin-bottom: 0.75rem;
 }

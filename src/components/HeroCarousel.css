@@ -74,27 +74,31 @@
 
 /* Title */
 .hero-title {
-  font-size: clamp(2rem, 4vw, 3.5rem);
-  font-weight: 900;
-  line-height: 1.05;
-  margin-bottom: 0.6rem;
-  letter-spacing: -0.5px;
+  font-family: var(--font-display);
+  font-size: var(--fs-hero-display);
+  font-weight: 700;
+  line-height: 1.18;
+  margin-bottom: 0.7rem;
+  letter-spacing: -0.02em;
   color: white;
 }
 
 .hero-subtitle {
-  font-size: clamp(1rem, 2vw, 1.4rem);
-  font-weight: 400;
-  margin-bottom: 1.25rem;
-  color: rgba(255,255,255,0.75);
+  font-family: var(--font-sans);
+  font-size: clamp(1rem, 1.8vw, 1.25rem);
+  font-weight: 500;
+  line-height: 1.45;
+  margin-bottom: 1.15rem;
+  color: rgba(255,255,255,0.85);
 }
 
 .hero-desc {
+  font-family: var(--font-sans);
   font-size: 0.95rem;
   line-height: 1.7;
-  color: rgba(255,255,255,0.6);
-  margin-bottom: 2.5rem;
-  max-width: 480px;
+  color: rgba(255,255,255,0.8);
+  margin-bottom: 2.25rem;
+  max-width: 52ch;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;

@@ -16,12 +16,20 @@ export const NotificationService = {
         });
     },
 
-    // Mark specific notification as read
-    async markAsRead(id: string) {
+    // Mark specific notification as read (scoped to owner or system-wide)
+    async markAsRead(id: string, userId: string) {
         return await db
             .update(notifications)
             .set({ isRead: true })
-            .where(eq(notifications.id, id))
+            .where(
+                and(
+                    eq(notifications.id, id),
+                    or(
+                        eq(notifications.userId, userId),
+                        isNull(notifications.userId)
+                    )
+                )
+            )
             .returning();
     },
 
