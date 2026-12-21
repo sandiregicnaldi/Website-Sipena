@@ -3,7 +3,7 @@ import { db } from "../db";
 import { appSettings } from "../db/schema";
 import { eq } from "drizzle-orm";
 import { CATEGORIES } from "../data/categories";
-import { buildDefaultChecklistItems } from "../data/defaultChecklists";
+import { buildDefaultChecklistItems, getDefaultDependsOn } from "../data/defaultChecklists";
 import { getStageDeadlines, saveStageDeadlines, DEFAULT_STAGE_DEADLINES } from "../services/autoAssignService";
 
 
@@ -40,6 +40,13 @@ export class SettingsController {
                                     next = { ...next, checklistItems: defaultItems };
                                 }
                             }
+                            if (catKey === 'terbitan' && next.dependsOn === undefined) {
+                                const defaultDeps = getDefaultDependsOn(next.label);
+                                if (defaultDeps !== undefined) {
+                                    needsMigration = true;
+                                    next = { ...next, dependsOn: defaultDeps };
+                                }
+                            }
                             return next;
                         });
                         migrated[catKey] = { ...cat, stages: patchedStages };
@@ -51,14 +58,22 @@ export class SettingsController {
                         }
                         if (Array.isArray(migrated[catKey].typeStages?.terjemahan)) {
                             migrated[catKey].typeStages.terjemahan = migrated[catKey].typeStages.terjemahan.map((s: any) => {
-                                if (s.checklistItems === undefined) {
-                                    const defaultItems = buildDefaultChecklistItems(s.id, s.label);
+                                let next = s;
+                                if (next.checklistItems === undefined) {
+                                    const defaultItems = buildDefaultChecklistItems(next.id, next.label);
                                     if (defaultItems) {
                                         needsMigration = true;
-                                        return { ...s, checklistItems: defaultItems };
+                                        next = { ...next, checklistItems: defaultItems };
                                     }
                                 }
-                                return s;
+                                if (next.dependsOn === undefined) {
+                                    const defaultDeps = getDefaultDependsOn(next.label);
+                                    if (defaultDeps !== undefined) {
+                                        needsMigration = true;
+                                        next = { ...next, dependsOn: defaultDeps };
+                                    }
+                                }
+                                return next;
                             });
                         }
                     }
@@ -86,6 +101,7 @@ export class SettingsController {
                     seeded[catKey].stages = seeded[catKey].stages.map((s: any) => ({
                         ...s,
                         checklistItems: buildDefaultChecklistItems(s.id, s.label) || [],
+                        ...(catKey === 'terbitan' ? { dependsOn: getDefaultDependsOn(s.label) || [] } : {}),
                     }));
                 }
             }
@@ -93,6 +109,7 @@ export class SettingsController {
                 seeded.terbitan.typeStages.terjemahan = seeded.terbitan.typeStages.terjemahan.map((s: any) => ({
                     ...s,
                     checklistItems: buildDefaultChecklistItems(s.id, s.label) || [],
+                    dependsOn: getDefaultDependsOn(s.label) || [],
                 }));
             }
             await db.insert(appSettings).values({

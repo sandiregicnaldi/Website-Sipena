@@ -115,3 +115,26 @@ export function buildDefaultChecklistItems(stageId: string, label: string) {
         text,
     }));
 }
+
+export const DEFAULT_DEPENDS_ON_BY_STAGE: Record<string, string[]> = {
+    "kelengkapan naskah": [],
+    "pembuatan surat penerimaan terbitan": ["Kelengkapan Naskah"],
+    "penyuntingan": ["Kelengkapan Naskah"],
+    "tata letak naskah": ["Penyuntingan"],
+    "penginputan nomor induk penerbitan": ["Kelengkapan Naskah"],
+    "desain sampul": ["Kelengkapan Naskah"],
+    "pembuatan dummy": ["Tata Letak Naskah", "Desain Sampul", "Penginputan Nomor Induk Penerbitan"],
+    "kendali kualitas": ["Pembuatan Dummy", "Pembuatan Surat Penerimaan Terbitan"],
+    "penerbitan isbn": ["Kendali Kualitas"],
+    "pembuatan dummy final": ["Penerbitan ISBN"],
+    "unggah ke sipena dan ipusnas": ["Pembuatan Dummy Final"],
+    "pembuatan surat keterangan terbit": ["Unggah ke Sipena dan Ipusnas"],
+    "serah terima karya cetak dan rekam": ["Unggah ke Sipena dan Ipusnas"],
+    "terjemahkan": [],
+    "penyuntingan naskah terjemahan": ["Terjemahkan"],
+};
+
+export function getDefaultDependsOn(label: string): string[] | undefined {
+    const key = (label || "").trim().toLowerCase();
+    return DEFAULT_DEPENDS_ON_BY_STAGE[key] ? [...DEFAULT_DEPENDS_ON_BY_STAGE[key]] : undefined;
+}

@@ -461,6 +461,50 @@ function ChecklistItemsEditor({ items = [], onChange }) {
     )
 }
 
+function StageDependsOnPicker({ stages = [], excludeStageId = null, selected = [], onChange }) {
+    const options = stages.filter(s => s.id !== excludeStageId)
+    const toggle = (label) => {
+        const exists = selected.some(d => d.trim().toLowerCase() === label.trim().toLowerCase())
+        if (exists) {
+            onChange(selected.filter(d => d.trim().toLowerCase() !== label.trim().toLowerCase()))
+        } else {
+            onChange([...selected, label])
+        }
+    }
+
+    if (options.length === 0) return null
+
+    return (
+        <div className="space-y-1.5">
+            <div className="flex flex-wrap gap-1.5 mt-1">
+                {options.map(st => {
+                    const active = selected.some(d => d.trim().toLowerCase() === st.label.trim().toLowerCase())
+                    return (
+                        <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => toggle(st.label)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-all inline-flex items-center gap-1 ${
+                                active
+                                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-emerald-500 hover:text-emerald-700'
+                            }`}
+                        >
+                            <span className="text-[10px] opacity-80">{st.order}.</span>
+                            {st.label}
+                        </button>
+                    )
+                })}
+            </div>
+            <p className="text-[11px] text-slate-400">
+                {selected.length === 0
+                    ? 'Kosong = otomatis aktif setelah tahapan sebelumnya sesuai urutan (atau langsung aktif jika urutan ke-1).'
+                    : `Tahapan ini otomatis aktif setelah ${selected.join(' & ')} selesai.`}
+            </p>
+        </div>
+    )
+}
+
 function CategoryManager({ onToast }) {
     const { categoriesMap, setCategoriesMap, isAdmin } = useApp()
 
@@ -504,6 +548,7 @@ function CategoryManager({ onToast }) {
     const [newStagePerPageScore, setNewStagePerPageScore] = useState(0)
     const [newStagePageMultiplier, setNewStagePageMultiplier] = useState(10)
     const [newStageChecklistItems, setNewStageChecklistItems] = useState([])
+    const [newStageDependsOn, setNewStageDependsOn] = useState([])
     const [formError, setFormError] = useState('')
     const [editingType, setEditingType] = useState(null)   // { id, label }
     const [editingStage, setEditingStage] = useState(null) // { id, label, order, requiredSkills }
@@ -605,6 +650,7 @@ function CategoryManager({ onToast }) {
         setNewStagePerPageScore(0)
         setNewStagePageMultiplier(10)
         setNewStageChecklistItems([])
+        setNewStageDependsOn([])
         setFormError('')
         setModal('addStage')
     }
@@ -627,7 +673,7 @@ function CategoryManager({ onToast }) {
         const cleanChecklist = newStageChecklistItems
             .map(c => ({ id: c.id, text: (c.text || '').trim() }))
             .filter(c => c.text.length > 0)
-        const newStage = { id, label: newStageLabel.trim(), order: insertAt + 1, requiredSkills: newStageSkills, score: parseScoreInput(newStageScore), perPageScore: parseScoreInput(newStagePerPageScore), pageMultiplier: parseScoreInput(newStagePageMultiplier) || 10, checklistItems: cleanChecklist }
+        const newStage = { id, label: newStageLabel.trim(), order: insertAt + 1, requiredSkills: newStageSkills, score: parseScoreInput(newStageScore), perPageScore: parseScoreInput(newStagePerPageScore), pageMultiplier: parseScoreInput(newStagePageMultiplier) || 10, checklistItems: cleanChecklist, dependsOn: newStageDependsOn }
         const updated = [
             ...currentStages.slice(0, insertAt),
             newStage,
@@ -702,15 +748,36 @@ function CategoryManager({ onToast }) {
         setModal(null)
     }
 
+    const handleMoveStage = (index, dir) => {
+        const target = index + dir
+        if (target < 0 || target >= currentStages.length) return
+        setCategoriesMapWithDb(prev => {
+            const cat = prev[selectedCat]
+            const sourceArray = isTerjemahanSelected ? (cat.typeStages?.['terjemahan'] || []) : (cat.stages || [])
+            const copy = [...sourceArray]
+            const [moved] = copy.splice(index, 1)
+            copy.splice(target, 0, moved)
+            const reordered = copy.map((s, i) => ({ ...s, order: i + 1 }))
+
+            if (isTerjemahanSelected) {
+                return { ...prev, [selectedCat]: { ...cat, typeStages: { ...(cat.typeStages || {}), terjemahan: reordered } } }
+            }
+            return { ...prev, [selectedCat]: { ...cat, stages: reordered } }
+        })
+        setIsDirty(true)
+    }
+
     // ── Edit Stage ─────────────────────────────────────────────────────────────
     const openEditStage = (stage) => {
         setEditingStage({
             ...stage,
+            order: stage.order || 1,
             requiredSkills: stage.requiredSkills || [],
             score: stage.score || 0,
             perPageScore: stage.perPageScore || 0,
             pageMultiplier: stage.pageMultiplier || 10,
-            checklistItems: Array.isArray(stage.checklistItems) ? stage.checklistItems.map(c => ({ ...c })) : []
+            checklistItems: Array.isArray(stage.checklistItems) ? stage.checklistItems.map(c => ({ ...c })) : [],
+            dependsOn: Array.isArray(stage.dependsOn) ? [...stage.dependsOn] : []
         })
         setFormError('')
         setModal('editStage')
@@ -723,11 +790,23 @@ function CategoryManager({ onToast }) {
         setCategoriesMapWithDb(prev => {
             const cat = prev[selectedCat]
             const sourceArray = isTerjemahanSelected ? (cat.typeStages?.['terjemahan'] || []) : (cat.stages || [])
-            const updated = sourceArray.map(s => 
-                s.id === editingStage.id 
-                    ? { ...s, label: editingStage.label.trim(), requiredSkills: editingStage.requiredSkills || [], score: parseScoreInput(editingStage.score), perPageScore: parseScoreInput(editingStage.perPageScore), pageMultiplier: parseScoreInput(editingStage.pageMultiplier) || 10, checklistItems: cleanChecklist } 
-                    : s
-            )
+            const editedItem = {
+                ...sourceArray.find(s => s.id === editingStage.id),
+                label: editingStage.label.trim(),
+                requiredSkills: editingStage.requiredSkills || [],
+                score: parseScoreInput(editingStage.score),
+                perPageScore: parseScoreInput(editingStage.perPageScore),
+                pageMultiplier: parseScoreInput(editingStage.pageMultiplier) || 10,
+                checklistItems: cleanChecklist,
+                dependsOn: Array.isArray(editingStage.dependsOn) ? editingStage.dependsOn : [],
+            }
+            const withoutEdited = sourceArray.filter(s => s.id !== editingStage.id)
+            const targetIdx = Math.max(0, Math.min((Number(editingStage.order) || 1) - 1, withoutEdited.length))
+            const updated = [
+                ...withoutEdited.slice(0, targetIdx),
+                editedItem,
+                ...withoutEdited.slice(targetIdx),
+            ].map((s, i) => ({ ...s, order: i + 1 }))
             
             if (isTerjemahanSelected) {
                 return { ...prev, [selectedCat]: { ...cat, typeStages: { ...(cat.typeStages || {}), terjemahan: updated } } }
@@ -1090,7 +1169,7 @@ function CategoryManager({ onToast }) {
                             </div>
                         ) : (
                             <div className="space-y-2">
-                                {currentStages.map((stage) => (
+                                {currentStages.map((stage, idx) => (
                                     <div key={stage.id}
                                         className="flex items-center gap-3 px-4 py-3 bg-emerald-50/50 border border-emerald-100 rounded-xl group">
                                         <span className="w-6 h-6 rounded-full bg-[#0b8637] text-white text-[10px] font-black flex items-center justify-center flex-shrink-0">
@@ -1114,6 +1193,11 @@ function CategoryManager({ onToast }) {
                                                             {stage.checklistItems.length} Poin Checklist
                                                         </span>
                                                     )}
+                                                    {(stage.dependsOn?.length > 0) && (
+                                                        <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 text-[10px] font-bold self-start border border-amber-200/80">
+                                                            ↳ Setelah: {stage.dependsOn.join(', ')}
+                                                        </span>
+                                                    )}
                                                 </div>
                                             </div>
                                             {(stage.requiredSkills?.length > 0) && (
@@ -1129,9 +1213,23 @@ function CategoryManager({ onToast }) {
                                         {isAdmin && (
                                             <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all">
                                                 <button
+                                                    onClick={() => handleMoveStage(idx, -1)}
+                                                    disabled={idx === 0}
+                                                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-25 transition-all"
+                                                    title="Geser naik">
+                                                    <span className="material-symbols-outlined text-[15px]">arrow_upward</span>
+                                                </button>
+                                                <button
+                                                    onClick={() => handleMoveStage(idx, 1)}
+                                                    disabled={idx === currentStages.length - 1}
+                                                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-25 transition-all"
+                                                    title="Geser turun">
+                                                    <span className="material-symbols-outlined text-[15px]">arrow_downward</span>
+                                                </button>
+                                                <button
                                                     onClick={() => openEditStage(stage)}
                                                     className="p-1.5 rounded-lg text-slate-400 hover:text-amber-600 hover:bg-amber-50 transition-all"
-                                                    title="Edit nama tahapan">
+                                                    title="Edit tahapan">
                                                     <span className="material-symbols-outlined text-[15px]">edit</span>
                                                 </button>
                                                 <button
@@ -1321,6 +1419,20 @@ function CategoryManager({ onToast }) {
                                     </>
                                 )}
                             </div>
+
+                            {currentCat?.workflow === 'sequential' && (
+                                <div>
+                                    <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+                                        Aktif Setelah Tahapan
+                                        <span className="ml-1 text-slate-400 font-normal normal-case">(aturan estafet)</span>
+                                    </label>
+                                    <StageDependsOnPicker
+                                        stages={currentStages}
+                                        selected={newStageDependsOn}
+                                        onChange={setNewStageDependsOn}
+                                    />
+                                </div>
+                            )}
 
                             <div>
                                 <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
@@ -1583,6 +1695,22 @@ function CategoryManager({ onToast }) {
                             </div>
                             <div>
                                 <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+                                    Posisi / Urutan Tahapan
+                                </label>
+                                <select
+                                    value={editingStage.order || 1}
+                                    onChange={e => setEditingStage(p => ({ ...p, order: Number(e.target.value) }))}
+                                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-amber-400 transition-all"
+                                >
+                                    {currentStages.map((s, idx) => (
+                                        <option key={s.id || idx} value={idx + 1}>
+                                            Urutan ke-{idx + 1} {idx + 1 === editingStage.order ? '(posisi saat ini)' : `(gantikan posisi "${s.label}")`}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
                                     Keahlian PJ yang Dibutuhkan
                                     <span className="ml-1 text-slate-400 font-normal normal-case">(opsional)</span>
                                 </label>
@@ -1642,6 +1770,20 @@ function CategoryManager({ onToast }) {
                                     </>
                                 )}
                             </div>
+                            {currentCat?.workflow === 'sequential' && (
+                                <div>
+                                    <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+                                        Aktif Setelah Tahapan
+                                        <span className="ml-1 text-slate-400 font-normal normal-case">(aturan estafet)</span>
+                                    </label>
+                                    <StageDependsOnPicker
+                                        stages={currentStages}
+                                        excludeStageId={editingStage.id}
+                                        selected={editingStage.dependsOn || []}
+                                        onChange={deps => setEditingStage(p => ({ ...p, dependsOn: deps }))}
+                                    />
+                                </div>
+                            )}
                             <div>
                                 <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
                                     Checklist Poin Krusial

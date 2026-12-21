@@ -2,56 +2,7 @@ import { Request, Response } from "express";
 import { db } from "../db";
 import { stages, appSettings, users, projects } from "../db/schema";
 import { and, sql } from "drizzle-orm";
-
-/**
- * Cek apakah tahapan Terbitan benar-benar terbuka (unlocked) berdasarkan status semua tahapan.
- * Diperlukan karena stage bisa berstatus 'active' di DB tapi masih terkunci secara logika DAG.
- */
-function isTerbitanStageReallyActive(label: string, allStages: Array<{ label: string; status: string }>): boolean {
-    const isDone = (lbl: string) => {
-        const s = allStages.find(x => x.label === lbl);
-        return !!s && (s.status === 'done' || s.status === 'archived');
-    };
-    const hasStage = (lbl: string) => allStages.some(x => x.label === lbl);
-
-    switch (label) {
-        case 'Kelengkapan Naskah':
-            return true;
-        case 'Pembuatan Surat Penerimaan Terbitan':
-            return isDone('Kelengkapan Naskah');
-        case 'Penyuntingan':
-            return isDone('Kelengkapan Naskah');
-        case 'Tata Letak Naskah':
-            return isDone('Penyuntingan');
-        case 'Penginputan Nomor Induk Penerbitan':
-            return isDone('Kelengkapan Naskah');
-        case 'Desain Sampul':
-            return isDone('Kelengkapan Naskah');
-        case 'Pembuatan Dummy':
-            return isDone('Tata Letak Naskah') &&
-                   (!hasStage('Penginputan Nomor Induk Penerbitan') || isDone('Penginputan Nomor Induk Penerbitan')) &&
-                   isDone('Desain Sampul');
-        case 'Kendali Kualitas':
-            return (!hasStage('Pembuatan Dummy') || isDone('Pembuatan Dummy')) &&
-                   isDone('Penyuntingan') &&
-                   isDone('Tata Letak Naskah') &&
-                   isDone('Desain Sampul') &&
-                   isDone('Pembuatan Surat Penerimaan Terbitan') &&
-                   (!hasStage('Penginputan Nomor Induk Penerbitan') || isDone('Penginputan Nomor Induk Penerbitan'));
-        case 'Penerbitan ISBN':
-            return isDone('Kendali Kualitas');
-        case 'Pembuatan Dummy Final':
-            return isDone('Penerbitan ISBN');
-        case 'Unggah ke Sipena dan Ipusnas':
-            return (!hasStage('Pembuatan Dummy Final') || isDone('Pembuatan Dummy Final')) && isDone('Penerbitan ISBN');
-        case 'Pembuatan Surat Keterangan Terbit':
-            return isDone('Unggah ke Sipena dan Ipusnas');
-        case 'Serah Terima Karya Cetak dan Rekam':
-            return isDone('Unggah ke Sipena dan Ipusnas');
-        default:
-            return false;
-    }
-}
+import { checkStageActiveDynamic } from "../services/stageService";
 
 export const RankingsController = {
     /**
@@ -299,21 +250,29 @@ export const RankingsController = {
                 };
             }
 
+            // Ambil konfigurasi master kategori agar cek DAG membaca `dependsOn` dinamis (termasuk tahapan kustom seperti Proofread)
+            const [catSettingsRow] = await db.select().from(appSettings).where(sql`${appSettings.key} = 'categories'`).limit(1);
+            const categoriesMap: Record<string, any> = (catSettingsRow?.value as any) || {};
+
             // Hitung tahapan yang benar-benar aktif / sedang berjalan untuk tiap PJ
             // Khusus Terbitan: skip tahapan yang statusnya 'active' di DB tapi masih terkunci secara logika DAG
             for (const proj of activeProjectsList) {
                 const isTerbitan = proj.category === 'terbitan';
+                const sortedStages = [...proj.stages].sort((a, b) => (a.order || 0) - (b.order || 0));
+                const catKey = (proj.category || '').toLowerCase();
+                const masterStages: any[] = [
+                    ...(categoriesMap?.[catKey]?.typeStages?.[proj.type || ''] || []),
+                    ...(categoriesMap?.[catKey]?.stages || []),
+                ];
 
-                // Untuk validasi Terbitan: gunakan semua stage proyek
-                const allProjStages = proj.stages.map(s => ({ label: s.label ?? '', status: s.status ?? '' }));
-
-                for (const stage of proj.stages) {
+                for (let idx = 0; idx < sortedStages.length; idx++) {
+                    const stage = sortedStages[idx];
                     // Hanya hitung stage yang sedang aktif/dikerjakan
                     if (!['active', 'review', 'revision'].includes(stage.status ?? '')) continue;
 
                     // Khusus Terbitan: verifikasi apakah tahapan ini benar-benar terbuka (DAG check)
                     if (isTerbitan) {
-                        const reallyActive = isTerbitanStageReallyActive(stage.label, allProjStages);
+                        const reallyActive = checkStageActiveDynamic(stage, idx, sortedStages, masterStages, true);
                         if (!reallyActive) continue; // tahapan masih terkunci secara logika DAG
                     }
 

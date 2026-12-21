@@ -190,6 +190,14 @@ export async function autoAssignStages(
 ): Promise<AssignedStageResult[]> {
     const deadlineConfig = await getStageDeadlines();
 
+    // Ambil master stages dari app_settings untuk aturan dependsOn dinamis
+    const [catRow] = await db.select().from(appSettings).where(eq(appSettings.key, 'categories')).limit(1);
+    const categoriesMap: any = catRow?.value || {};
+    const terbitanMasterStages: any[] = [
+        ...(categoriesMap?.terbitan?.typeStages?.terjemahan || []),
+        ...(categoriesMap?.terbitan?.stages || [])
+    ];
+
     // Ambil semua user aktif sekaligus (1 query, efisien)
     const allActiveUsers = await db.query.users.findMany({
         where: eq(users.status, "active"),
@@ -213,56 +221,71 @@ export async function autoAssignStages(
 
         let deadline: Date;
         if (isTerbitanFlow) {
-            // Helper untuk mengambil deadline dari tahapan prasyarat
-            const getPrereqDeadline = (keyword: string): Date | null => {
-                const found = finishedDeadlinesMap.find(f => f.label.includes(keyword));
-                return found ? found.deadline : null;
-            };
-
+            // Prioritaskan aturan dependsOn dinamis dari app_settings
+            const ms = terbitanMasterStages.find((m: any) => (m.label || '').trim().toLowerCase() === norm);
             let stageStartDate = new Date(startDate);
 
-            if (norm.includes('kelengkapan naskah') || norm === 'terjemahkan') {
-                stageStartDate = new Date(startDate);
-            } else if (norm.includes('surat penerimaan terbitan') ||
-                       (norm.includes('penyuntingan') && !norm.includes('terjemahan')) ||
-                       norm.includes('penginputan nomor induk') || norm.includes('nip') ||
-                       norm.includes('desain sampul')) {
-                // Dimulai setelah Kelengkapan Naskah selesai
-                stageStartDate = getPrereqDeadline('kelengkapan naskah') || new Date(startDate);
-            } else if (norm.includes('penyuntingan naskah terjemahan')) {
-                stageStartDate = getPrereqDeadline('terjemahkan') || new Date(startDate);
-            } else if (norm.includes('tata letak naskah')) {
-                // Dimulai setelah Penyuntingan selesai
-                stageStartDate = getPrereqDeadline('penyuntingan') || new Date(startDate);
-            } else if (norm.includes('pembuatan dummy') && !norm.includes('final')) {
-                // Titik Temu 1: Tata Letak, Desain Sampul, dan Penginputan NIP
-                const prereqs = [
-                    getPrereqDeadline('tata letak naskah'),
-                    getPrereqDeadline('desain sampul'),
-                    getPrereqDeadline('nomor induk') || getPrereqDeadline('nip')
-                ].filter((d): d is Date => d !== null);
-
-                if (prereqs.length > 0) {
-                    stageStartDate = new Date(Math.max(...prereqs.map(d => d.getTime())));
+            if (ms && Array.isArray(ms.dependsOn)) {
+                if (ms.dependsOn.length > 0) {
+                    const prereqDeadlines = ms.dependsOn
+                        .map((depLbl: string) => {
+                            const found = finishedDeadlinesMap.find(f => f.label === depLbl.trim().toLowerCase());
+                            return found ? found.deadline : null;
+                        })
+                        .filter((d: Date | null): d is Date => d !== null);
+                    if (prereqDeadlines.length > 0) {
+                        stageStartDate = new Date(Math.max(...prereqDeadlines.map((d: Date) => d.getTime())));
+                    }
+                } else if (finishedDeadlinesMap.length > 0 && norm !== 'kelengkapan naskah' && norm !== 'terjemahkan') {
+                    // Tahap baru dengan dependsOn kosong ([]) mengikuti tahap sebelumnya
+                    stageStartDate = finishedDeadlinesMap[finishedDeadlinesMap.length - 1].deadline;
                 }
-            } else if (norm.includes('kendali kualitas')) {
-                // Titik Temu 2: Pembuatan Dummy dan Surat Penerimaan Terbitan
-                const prereqs = [
-                    getPrereqDeadline('pembuatan dummy'),
-                    getPrereqDeadline('surat penerimaan')
-                ].filter((d): d is Date => d !== null);
+            } else {
+                // Fallback ke aturan bawaan jika master stage belum memiliki dependsOn
+                const getPrereqDeadline = (keyword: string): Date | null => {
+                    const found = finishedDeadlinesMap.find(f => f.label.includes(keyword));
+                    return found ? found.deadline : null;
+                };
 
-                if (prereqs.length > 0) {
-                    stageStartDate = new Date(Math.max(...prereqs.map(d => d.getTime())));
+                if (norm.includes('kelengkapan naskah') || norm === 'terjemahkan') {
+                    stageStartDate = new Date(startDate);
+                } else if (norm.includes('surat penerimaan terbitan') ||
+                           (norm.includes('penyuntingan') && !norm.includes('terjemahan')) ||
+                           norm.includes('penginputan nomor induk') || norm.includes('nip') ||
+                           norm.includes('desain sampul')) {
+                    stageStartDate = getPrereqDeadline('kelengkapan naskah') || new Date(startDate);
+                } else if (norm.includes('penyuntingan naskah terjemahan')) {
+                    stageStartDate = getPrereqDeadline('terjemahkan') || new Date(startDate);
+                } else if (norm.includes('tata letak naskah')) {
+                    stageStartDate = getPrereqDeadline('penyuntingan') || new Date(startDate);
+                } else if (norm.includes('pembuatan dummy') && !norm.includes('final')) {
+                    const prereqs = [
+                        getPrereqDeadline('tata letak naskah'),
+                        getPrereqDeadline('desain sampul'),
+                        getPrereqDeadline('nomor induk') || getPrereqDeadline('nip')
+                    ].filter((d): d is Date => d !== null);
+
+                    if (prereqs.length > 0) {
+                        stageStartDate = new Date(Math.max(...prereqs.map(d => d.getTime())));
+                    }
+                } else if (norm.includes('kendali kualitas')) {
+                    const prereqs = [
+                        getPrereqDeadline('pembuatan dummy'),
+                        getPrereqDeadline('surat penerimaan')
+                    ].filter((d): d is Date => d !== null);
+
+                    if (prereqs.length > 0) {
+                        stageStartDate = new Date(Math.max(...prereqs.map(d => d.getTime())));
+                    }
+                } else if (norm.includes('penerbitan isbn') || norm.includes('isbn')) {
+                    stageStartDate = getPrereqDeadline('kendali kualitas') || new Date(startDate);
+                } else if (norm.includes('dummy final')) {
+                    stageStartDate = getPrereqDeadline('isbn') || new Date(startDate);
+                } else if (norm.includes('unggah ke sipena') || norm.includes('sipena')) {
+                    stageStartDate = getPrereqDeadline('dummy final') || new Date(startDate);
+                } else if (norm.includes('surat keterangan terbit') || norm.includes('serah terima')) {
+                    stageStartDate = getPrereqDeadline('sipena') || new Date(startDate);
                 }
-            } else if (norm.includes('penerbitan isbn') || norm.includes('isbn')) {
-                stageStartDate = getPrereqDeadline('kendali kualitas') || new Date(startDate);
-            } else if (norm.includes('dummy final')) {
-                stageStartDate = getPrereqDeadline('isbn') || new Date(startDate);
-            } else if (norm.includes('unggah ke sipena') || norm.includes('sipena')) {
-                stageStartDate = getPrereqDeadline('dummy final') || new Date(startDate);
-            } else if (norm.includes('surat keterangan terbit') || norm.includes('serah terima')) {
-                stageStartDate = getPrereqDeadline('sipena') || new Date(startDate);
             }
 
             deadline = addWorkingDays(stageStartDate, hk);

@@ -59,6 +59,7 @@
 52. [Sinkronisasi Audit Lanjutan Dasbor Penerbitan (2 Desember 2026)](#bab-52--sinkronisasi-audit-lanjutan-dasbor-penerbitan-2-desember-2026)
 53. [Alur Mandiri Terbitan & Medsos, Checklist Poin Krusial Kustom, Revisi Gatekeeper, & Perbaikan Poin Reviewer (9 Desember 2026)](#bab-53-alur-mandiri-terbitan--medsos-checklist-poin-krusial-kustom-revisi-gatekeeper--perbaikan-poin-reviewer-9-desember-2026)
 54. [Jumlah Halaman Per-Tahapan, Aturan Skor Terkunci, Perlindungan Skor Historis, & Log Perolehan Skor (16 Desember 2026)](#bab-54-jumlah-halaman-per-tahapan-aturan-skor-terkunci-perlindungan-skor-historis--log-perolehan-skor-16-desember-2026)
+55. [Aturan Estafet Dinamis (`dependsOn`), Editor Urutan Tahapan, Gatekeeper Proofread, & Estafet Revisi Rapi (21 Desember 2026)](#bab-55-aturan-estafet-dinamis-dependson-editor-urutan-tahapan-gatekeeper-proofread--estafet-revisi-rapi-21-desember-2026)
 
 ---
 
@@ -2882,4 +2883,26 @@ Sumber: repo `dasbor-penerbitan2` commit `79f6b33` & perubahan *working tree* te
 ### B. Verifikasi Build
 - **Backend TypeScript** (`tsc -p server/tsconfig.json --noEmit`): Lulus tanpa galat (`0 errors`).
 - **Frontend Vite** (`npm run build`): Lulus tanpa galat (`exit code 0`).
+
+---
+
+## BAB 55: Aturan Estafet Dinamis (`dependsOn`), Editor Urutan Tahapan, Gatekeeper Proofread, & Estafet Revisi Rapi (21 Desember 2026)
+
+Sumber: repo `dasbor-penerbitan2` commit `26a60c3`, bagian estafet revisi dari `c84a67d`, dan perubahan *working tree* terbaru.
+
+### A. Ringkasan Perubahan
+1. **Aturan Estafet Dinamis (`dependsOn`) & Resolusi Transitif Proyek Lama:**
+   - Menambahkan `DEFAULT_DEPENDS_ON_BY_STAGE` dan `getDefaultDependsOn` di `server/src/data/defaultChecklists.ts` serta auto-migrasi & *seed* `dependsOn` pada `server/src/controllers/settingsController.ts`.
+   - Menambahkan helper `checkStageActiveDynamic` (dengan resolusi transitif apabila tahapan prasyarat kustom tidak ada di proyek lama) dan `getDownstreamLabelsDynamic` di `server/src/services/stageService.ts`.
+   - Memperbarui perhitungan beban kerja DAG di `rankingsController.ts`, kalkulasi deadline otomatis di `autoAssignService.ts`, serta `checkPrevStagesDone` di `ProjectDetail.jsx` agar mengikuti graf `dependsOn` dinamis dari Pengaturan.
+2. **Editor Urutan & Dependensi Tahapan (`Settings.jsx`):**
+   - Menambahkan komponen `StageDependsOnPicker` ("Aktif Setelah Tahapan") pada modal tambah & edit tahapan serta badge `↳ Setelah: ...` pada daftar tahapan.
+   - Menambahkan tombol geser naik/turun urutan tahapan (`handleMoveStage`) dan dropdown pemilih posisi urutan di modal edit tahapan.
+3. **Gatekeeper *Proofread* & Estafet Revisi Rapi (*Opsi A*):**
+   - Menambahkan dukungan *gatekeeper* **Proofread** (Terbitan) untuk mengembalikan revisi khusus ke **Penyuntingan**, serta membatasi **Kendali Kualitas** ke **Tata Letak Naskah**, **Desain Sampul**, atau **Pembuatan Dummy** (`stageController.ts` & `ProjectDetail.jsx`).
+   - Saat *gatekeeper* mengirim revisi, status tahap *gatekeeper* dan seluruh tahap turunan dinamis di-reset ke `draft` agar beban kerja PJ akurat; ketika tahap revisi selesai kembali, tahapan turunan (Terbitan) maupun *Tinjauan Konten* (Media Sosial) otomatis diaktifkan kembali di `stageService.ts`.
+
+### B. Verifikasi Build
+- **Backend TypeScript** (`tsc -p server/tsconfig.json --noEmit`): Lulus tanpa galat (`0 errors`).
+- **Frontend Vite** (`npm run build`): Lulus tanpa galat (`exit code 0`, `built in 2m 34s`).
 

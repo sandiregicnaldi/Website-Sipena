@@ -1,8 +1,87 @@
 import { db } from "../db";
-import { stages, projects, notifications, users } from "../db/schema";
+import { stages, projects, notifications, users, appSettings } from "../db/schema";
 import { eq, sql, and, ne, inArray } from "drizzle-orm";
 import { getRequiredSkills } from "../data/skillMapping";
 import { getStageDeadlines, addWorkingDays } from "./autoAssignService";
+import { getDefaultDependsOn } from "../data/defaultChecklists";
+
+// Helper dinamis: cek apakah sebuah tahapan sequential/Terbitan boleh aktif berdasarkan `dependsOn` dari master Pengaturan
+export function checkStageActiveDynamic(
+    stage: any,
+    index: number,
+    allStages: any[],
+    masterStages: any[],
+    isTerbitan: boolean
+): boolean {
+    if (index === 0) return true;
+
+    const isStageDone = (exactLabel: string, visited = new Set<string>()): boolean => {
+        const key = exactLabel.trim().toLowerCase();
+        if (!key || visited.has(key)) return true;
+        const nextVisited = new Set(visited);
+        nextVisited.add(key);
+
+        const found = allStages.find(s => s.label?.trim().toLowerCase() === key);
+        if (found) {
+            return found.status === 'done' || found.status === 'archived';
+        }
+
+        // Jika tahapan tidak ada di proyek (misal proyek lama sebelum tahapan kustom seperti Proofread ditambahkan),
+        // telusuri dependsOn milik tahapan tersebut di masterStages secara transitif agar prasyarat tidak terlewat.
+        const depMaster = masterStages.find((m: any) => (m.label || '').trim().toLowerCase() === key);
+        let depDeps: string[] | undefined = Array.isArray(depMaster?.dependsOn) ? depMaster.dependsOn : undefined;
+        if (depDeps === undefined && isTerbitan) {
+            depDeps = getDefaultDependsOn(exactLabel);
+        }
+        if (depDeps && depDeps.length > 0) {
+            return depDeps.every(d => isStageDone(d, nextVisited));
+        }
+
+        return true; // jika tahapan opsional/tidak ada di proyek dan tidak punya dependensi lanjutan
+    };
+
+    const normLabel = (stage.label || '').trim().toLowerCase();
+    const ms = masterStages.find((m: any) => (m.label || '').trim().toLowerCase() === normLabel);
+
+    let deps: string[] | undefined = Array.isArray(ms?.dependsOn) ? ms.dependsOn : undefined;
+    if (deps === undefined && isTerbitan) {
+        deps = getDefaultDependsOn(stage.label);
+    }
+
+    if (deps && deps.length > 0) {
+        return deps.every(depLabel => isStageDone(depLabel));
+    }
+
+    // Fallback: jika dependsOn kosong ([]) atau tidak diset, ikuti tahapan sebelumnya sesuai urutan
+    const prevStage = allStages[index - 1];
+    return prevStage ? (prevStage.status === 'done' || prevStage.status === 'archived') : true;
+}
+
+// Helper: telusuri seluruh tahapan turunan (downstream) secara dinamis dari graf dependsOn (sebelum Kendali Kualitas)
+export function getDownstreamLabelsDynamic(startLabel: string, masterStages: any[]): Set<string> {
+    const result = new Set<string>();
+    const queue: string[] = [startLabel.trim().toLowerCase()];
+    const visited = new Set<string>(queue);
+
+    while (queue.length > 0) {
+        const curr = queue.shift()!;
+        for (const ms of masterStages) {
+            const msLabel = (ms.label || '').trim().toLowerCase();
+            if (!msLabel || msLabel === 'kendali kualitas' || visited.has(msLabel)) continue;
+
+            const deps: string[] = Array.isArray(ms.dependsOn)
+                ? ms.dependsOn
+                : (getDefaultDependsOn(ms.label) || []);
+            const dependsOnCurr = deps.some(d => d.trim().toLowerCase() === curr);
+            if (dependsOnCurr) {
+                visited.add(msLabel);
+                result.add(msLabel);
+                queue.push(msLabel);
+            }
+        }
+    }
+    return result;
+}
 
 function checkTerbitanStageActive(label: string, allStages: any[]): boolean {
     const normLabel = label.trim().toLowerCase();
@@ -65,6 +144,15 @@ async function autoActivateStages(tx: any, projectId: string) {
         if (!isSequential) return;
 
         const stageDeadlinesMap = await getStageDeadlines().catch(() => ({} as Record<string, number>));
+        const [catSettingsRow] = await tx.select().from(appSettings).where(eq(appSettings.key, 'categories')).limit(1);
+        const categoriesMap: Record<string, any> = (catSettingsRow?.value as any) || {};
+        const catKey = (projectInfo.category || '').toLowerCase();
+        const typeKey = projectInfo.type || '';
+        const masterStages: any[] = [
+            ...(categoriesMap?.[catKey]?.typeStages?.[typeKey] || []),
+            ...(categoriesMap?.[catKey]?.stages || [])
+        ];
+
         const todayStart = new Date();
         todayStart.setHours(0, 0, 0, 0);
 
@@ -76,18 +164,9 @@ async function autoActivateStages(tx: any, projectId: string) {
                 continue;
             }
 
-            let shouldBeActive = false;
-
-            if (i === 0) {
-                // First stage is always active
-                shouldBeActive = true;
-            } else if (isTerbitan) {
-                shouldBeActive = checkTerbitanStageActive(stage.label, allStages);
-            } else {
-                // Regular sequential: active if the directly preceding stage is done
-                const prevStage = allStages[i - 1];
-                shouldBeActive = prevStage.status === 'done' || prevStage.status === 'archived';
-            }
+            const shouldBeActive = isTerbitan
+                ? checkStageActiveDynamic(stage, i, allStages, masterStages, true)
+                : checkStageActiveDynamic(stage, i, allStages, masterStages, false);
 
             if (shouldBeActive && stage.status !== 'active') {
                 const stageUpdate: any = { status: 'active' };
@@ -252,10 +331,62 @@ export const StageService = {
                 // Activate next stage if sequential (via our smart auto-activation helper)
                 if (currentStage.project.workflowType === 'sequential') {
                     try {
+                        // Jika tahap Terbitan baru saja menyelesaikan REVISI ('revision' -> 'done'),
+                        // pastikan tahap turunan sebelum Kendali Kualitas yang masih 'done' dari siklus sebelum revisi
+                        // ikut di-reset ke 'draft' agar autoActivateStages langsung mengaktifkannya kembali.
+                        if (currentStage.status === 'revision' && (currentStage.project.category || '').toLowerCase() === 'terbitan') {
+                            const [catRow] = await tx.select().from(appSettings).where(eq(appSettings.key, 'categories')).limit(1);
+                            const catsMap: any = catRow?.value || {};
+                            const tStages: any[] = [
+                                ...(catsMap?.terbitan?.typeStages?.[currentStage.project.type || ''] || []),
+                                ...(catsMap?.terbitan?.stages || [])
+                            ];
+                            const dsLabels = getDownstreamLabelsDynamic(currentStage.label || '', tStages);
+
+                            if (dsLabels.size > 0) {
+                                const projStages = await tx.select().from(stages).where(eq(stages.projectId, currentStage.projectId));
+                                const revTime = currentStage.revisedAt ? new Date(currentStage.revisedAt).getTime() : null;
+                                let anyReset = false;
+                                for (const st of projStages) {
+                                    const sLbl = (st.label || '').trim().toLowerCase();
+                                    if (!dsLabels.has(sLbl)) continue;
+                                    const appTime = st.approvedAt ? new Date(st.approvedAt).getTime() : null;
+                                    const wasDoneBeforeRevision = st.status === 'done' && (!revTime || !appTime || appTime <= revTime);
+                                    if (wasDoneBeforeRevision) {
+                                        await tx.update(stages)
+                                            .set({ status: 'draft', proposalStatus: null })
+                                            .where(eq(stages.id, st.id));
+                                        anyReset = true;
+                                    }
+                                }
+                                if (anyReset) {
+                                    const qcStg = projStages.find((s: any) => (s.label || '').trim().toLowerCase() === 'kendali kualitas');
+                                    if (qcStg && qcStg.status === 'active') {
+                                        await tx.update(stages).set({ status: 'draft' }).where(eq(stages.id, qcStg.id));
+                                    }
+                                }
+                            }
+                        }
+
                         await autoActivateStages(tx, currentStage.projectId);
                     } catch (activateErr) {
                         console.error(`[updateStage] autoActivateStages error (non-fatal):`, activateErr);
                         // Non-fatal: don't rollback main update
+                    }
+                } else if ((currentStage.project.category || '').toLowerCase() === 'medsos') {
+                    // Khusus Media Sosial (parallel): jika Tinjauan Konten sempat diturunkan ke 'draft' menunggu revisi,
+                    // aktifkan kembali ke 'active' saat seluruh tahap sebelum Tinjauan Konten sudah selesai ('done'/'archived')
+                    try {
+                        const medsosStages = await tx.select().from(stages).where(eq(stages.projectId, currentStage.projectId));
+                        const tinjauanStage = medsosStages.find((s: any) => (s.label || '').trim().toLowerCase() === 'tinjauan konten');
+                        if (tinjauanStage && tinjauanStage.status === 'draft') {
+                            const hasUnfinishedBefore = medsosStages.some((s: any) => s.order < tinjauanStage.order && !['done', 'archived'].includes(s.status));
+                            if (!hasUnfinishedBefore) {
+                                await tx.update(stages).set({ status: 'active' }).where(eq(stages.id, tinjauanStage.id));
+                            }
+                        }
+                    } catch (medsosErr) {
+                        console.error('[updateStage] medsos tinjauan reactivation error (non-fatal):', medsosErr);
                     }
                 }
             }

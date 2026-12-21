@@ -1,6 +1,6 @@
 
 import { Request, Response } from "express";
-import { StageService } from "../services/stageService";
+import { StageService, getDownstreamLabelsDynamic } from "../services/stageService";
 import { db } from "../db";
 import { stages, projects, users, appSettings, auditLogs, notifications, books, chatConversations, chatParticipants, chatMessages } from "../db/schema";
 import { eq, and, asc, desc, or, like, sql } from "drizzle-orm";
@@ -1207,11 +1207,11 @@ export const StageController = {
             const catKey = (qcStage.project?.category || '').toLowerCase();
             const normQcLabel = (qcStage.label || '').trim().toLowerCase();
             const isValidGatekeeper =
-                (catKey === 'terbitan' && normQcLabel === 'kendali kualitas') ||
+                (catKey === 'terbitan' && (normQcLabel === 'kendali kualitas' || normQcLabel === 'proofread')) ||
                 (catKey === 'medsos' && normQcLabel === 'tinjauan konten');
 
             if (!isValidGatekeeper) {
-                return res.status(400).json({ error: "Fitur ini hanya berlaku untuk tahap Kendali Kualitas (Terbitan) atau Tinjauan Konten (Media Sosial)" });
+                return res.status(400).json({ error: "Fitur ini hanya berlaku untuk tahap Kendali Kualitas, Proofread (Terbitan), atau Tinjauan Konten (Media Sosial)" });
             }
 
             const isQcPj = !!userId && (
@@ -1232,6 +1232,23 @@ export const StageController = {
             }
             if (targetStage.order >= qcStage.order) {
                 return res.status(400).json({ error: "Hanya dapat mengembalikan revisi ke tahapan sebelum tahap ini" });
+            }
+
+            const normTargetLabel = (targetStage.label || '').trim().toLowerCase();
+            if (catKey === 'terbitan' && normQcLabel === 'kendali kualitas') {
+                const allowedQcTargets = ['tata letak naskah', 'desain sampul', 'pembuatan dummy'];
+                if (!allowedQcTargets.includes(normTargetLabel)) {
+                    return res.status(400).json({
+                        error: "Kendali Kualitas hanya dapat mengembalikan revisi ke Tata Letak Naskah, Desain Sampul, atau Pembuatan Dummy"
+                    });
+                }
+            }
+            if (catKey === 'terbitan' && normQcLabel === 'proofread') {
+                if (normTargetLabel !== 'penyuntingan') {
+                    return res.status(400).json({
+                        error: "Proofread hanya dapat mengembalikan revisi ke tahapan Penyuntingan"
+                    });
+                }
             }
 
             const now = new Date();
@@ -1255,6 +1272,39 @@ export const StageController = {
                     }
                 ],
             });
+
+            // Opsi A (Estafet rapi):
+            // 1. Turunkan status Kendali Kualitas / Proofread / Tinjauan Konten ke 'draft' sementara menunggu revisi (agar beban kerja PJ berkurang).
+            // 2. Reset tahapan turunan yang bergantung pada targetStage ke 'draft' (dan proposalStatus: null) agar aktif estafet kembali setelah revisi selesai.
+            const allProjectStages = await db.query.stages.findMany({
+                where: eq(stages.projectId, qcStage.projectId),
+            });
+            let downstreamLabels = new Set<string>();
+            if (catKey === 'terbitan') {
+                const settingsRow = await db.query.appSettings.findFirst({
+                    where: sql`${appSettings.key} = 'categories'`,
+                });
+                const catsMap: any = settingsRow?.value || {};
+                const masterStages: any[] = [
+                    ...(catsMap?.terbitan?.typeStages?.[qcStage.project?.type || ''] || []),
+                    ...(catsMap?.terbitan?.stages || [])
+                ];
+                downstreamLabels = getDownstreamLabelsDynamic(targetStage.label || '', masterStages);
+            }
+
+            await db.update(stages)
+                .set({ status: 'draft' })
+                .where(eq(stages.id, qcStageId));
+
+            for (const st of allProjectStages) {
+                if (st.id === targetStageId || st.id === qcStageId) continue;
+                const lbl = (st.label || '').trim().toLowerCase();
+                if (downstreamLabels.has(lbl) && st.status !== 'draft') {
+                    await db.update(stages)
+                        .set({ status: 'draft', proposalStatus: null })
+                        .where(eq(stages.id, st.id));
+                }
+            }
 
             // Kirim notifikasi Telegram ke PJ & Co-PJ tahap tujuan
             const recipientIds = new Set<string>();

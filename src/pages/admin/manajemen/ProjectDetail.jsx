@@ -386,13 +386,22 @@ export default function ProjectDetail() {
         ? Number(activeStage.pageCount)
         : 0
     const isQcOrTinjauanGatekeeper =
-        (project.category === 'terbitan' && normActiveLabel === 'kendali kualitas') ||
+        (project.category === 'terbitan' && (normActiveLabel === 'kendali kualitas' || normActiveLabel === 'proofread')) ||
         (project.category === 'medsos' && normActiveLabel === 'tinjauan konten')
     const pendingPreviousRevisions = isQcOrTinjauanGatekeeper
         ? stages.filter(s => s.order < (activeStage?.order || 0) && s.status === 'revision')
         : []
     const previousStagesForRevision = isQcOrTinjauanGatekeeper
-        ? stages.filter(s => s.order < (activeStage?.order || 0) && s.status !== 'draft')
+        ? stages.filter(s => {
+            if (s.order >= (activeStage?.order || 0) || s.status === 'draft') return false
+            if (project.category === 'terbitan' && normActiveLabel === 'kendali kualitas') {
+                return ['tata letak naskah', 'desain sampul', 'pembuatan dummy'].includes((s.label || '').trim().toLowerCase())
+            }
+            if (project.category === 'terbitan' && normActiveLabel === 'proofread') {
+                return (s.label || '').trim().toLowerCase() === 'penyuntingan'
+            }
+            return true
+        })
         : []
     const masterChecklistItems = (() => {
         if (!activeStage || !catObj) return []
@@ -485,14 +494,45 @@ export default function ProjectDetail() {
         if (idx === 0) return true
         const stage = stages[idx]
         if (isTerbitan) {
+            const normLabel = stage.label?.trim().toLowerCase() || ''
+            const catCfg = categoriesMap?.[project.category]
+            const masterPool = [
+                ...(catCfg?.typeStages?.[project.type] || []),
+                ...(catCfg?.stages || []),
+            ]
+            const masterStage = masterPool.find(ms => ms.label?.trim().toLowerCase() === normLabel)
+            if (Array.isArray(masterStage?.dependsOn)) {
+                if (masterStage.dependsOn.length > 0) {
+                    const isDepDone = (depLabel, visited = new Set()) => {
+                        const depNorm = depLabel?.trim().toLowerCase() || ''
+                        if (!depNorm || visited.has(depNorm)) return true
+                        const nextVisited = new Set(visited)
+                        nextVisited.add(depNorm)
+
+                        const found = stages.find(s => s.label?.trim().toLowerCase() === depNorm)
+                        if (found) {
+                            return found.status === 'done' || found.status === 'archived'
+                        }
+
+                        // Jika tahapan tidak ada di proyek (misal proyek lama sebelum tahapan kustom ditambahkan),
+                        // telusuri dependsOn milik tahapan tersebut di masterPool secara transitif.
+                        const depMaster = masterPool.find(ms => ms.label?.trim().toLowerCase() === depNorm)
+                        if (Array.isArray(depMaster?.dependsOn) && depMaster.dependsOn.length > 0) {
+                            return depMaster.dependsOn.every(subDep => isDepDone(subDep, nextVisited))
+                        }
+                        return true
+                    }
+                    return masterStage.dependsOn.every(depLabel => isDepDone(depLabel))
+                }
+                return idx === 0 ? true : (stages[idx - 1]?.status === 'done' || stages[idx - 1]?.status === 'archived')
+            }
+
             const getStage = (keyword) => stages.find(s => s.label?.trim().toLowerCase().includes(keyword.toLowerCase()))
             const isDone = (keyword) => {
                 const found = getStage(keyword)
                 if (!found) return true
                 return found.status === 'done' || found.status === 'archived'
             }
-
-            const normLabel = stage.label?.trim().toLowerCase() || ''
 
             if (normLabel.includes('kelengkapan naskah')) return true
             if (normLabel.includes('surat penerimaan terbitan')) return isDone('kelengkapan naskah')
@@ -523,7 +563,7 @@ export default function ProjectDetail() {
                 return isDone('unggah ke sipena')
             }
 
-            return false
+            return idx === 0 ? true : (stages[idx - 1]?.status === 'done' || stages[idx - 1]?.status === 'archived')
         }
         return stages.slice(0, idx).every(s => s.status === 'done' || s.status === 'archived')
     }
