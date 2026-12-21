@@ -328,6 +328,26 @@ export const StageController = {
                 updateData.score = 5;
             }
 
+            // --- BUKU TANPA ISBN: Jika Penerbitan ISBN & isbnCetak === '-' dan isbnDigital === '-' maka poin otomatis 0 ---
+            const stageLabelLower = existingStage.label?.trim().toLowerCase() || '';
+            if (stageLabelLower.includes('isbn') && !stageLabelLower.includes('dummy') && data.metadata !== undefined) {
+                const mergedMeta = {
+                    ...((existingStage.metadata as Record<string, any>) || {}),
+                    ...((data.metadata as Record<string, any>) || {}),
+                };
+                const cetakVal = String(mergedMeta.isbnCetak ?? '').trim();
+                const digitalVal = String(mergedMeta.isbnDigital ?? '').trim();
+                if (cetakVal === '-' && digitalVal === '-') {
+                    updateData.score = 0;
+                } else if (
+                    ((cetakVal && cetakVal !== '-') || (digitalVal && digitalVal !== '-')) &&
+                    existingStage.score === 0 &&
+                    data.score === undefined
+                ) {
+                    updateData.score = 3;
+                }
+            }
+
             // Saat status berubah menjadi 'review' (PJ mengajukan review)
             if (data.status === 'review') {
                 updateData.submittedAt = data.submittedAt ? new Date(data.submittedAt) : new Date();

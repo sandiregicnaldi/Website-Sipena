@@ -289,48 +289,65 @@ const ImageCropModal = ({
     handleZoomChange(zoom + delta);
   };
 
-  // Render live preview on preview canvas
-  const updateLivePreview = useCallback(() => {
-    if (!previewCanvasRef.current || !imageRef.current) return;
-    const canvas = previewCanvasRef.current;
+  // Hitung posisi visual sudut kiri-atas gambar setelah scale dari titik tengah (transformOrigin: 'center center')
+  const getVisualOrigin = useCallback(() => {
+    const scaledW = imageSize.width * zoom;
+    const scaledH = imageSize.height * zoom;
+    return {
+      visualLeft: imagePos.x + (imageSize.width - scaledW) / 2,
+      visualTop: imagePos.y + (imageSize.height - scaledH) / 2,
+    };
+  }, [imagePos, imageSize, zoom]);
+
+  // Render gambar hasil potong (mendukung zoom, rotasi, flipH secara presisi pixel-perfect)
+  const renderCroppedToCanvas = useCallback((canvas, outW, outH, clipRound = false) => {
+    if (!canvas || !imageRef.current || !imageSize.width || !imageSize.height) return;
     const ctx = canvas.getContext('2d');
     const img = imageRef.current;
 
-    const outW = 200;
-    const outH = Math.max(40, Math.round(outW / effectiveRatio));
-    canvas.width = outW;
-    canvas.height = outH;
+    canvas.width = Math.max(1, Math.round(outW));
+    canvas.height = Math.max(1, Math.round(outH));
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    ctx.clearRect(0, 0, outW, outH);
-
-    // Calculate crop coordinates relative to rendered image
-    const relX = (cropBox.x - imagePos.x) / zoom;
-    const relY = (cropBox.y - imagePos.y) / zoom;
-    const relW = cropBox.width / zoom;
-    const relH = cropBox.height / zoom;
-
-    const scaleX = imageSize.naturalWidth / imageSize.width;
-    const scaleY = imageSize.naturalHeight / imageSize.height;
-
-    const srcX = relX * scaleX;
-    const srcY = relY * scaleY;
-    const srcW = relW * scaleX;
-    const srcH = relH * scaleY;
+    const { visualLeft, visualTop } = getVisualOrigin();
+    const imgCenterX = imagePos.x + imageSize.width / 2;
+    const imgCenterY = imagePos.y + imageSize.height / 2;
 
     ctx.save();
-    if (cropShape === 'round') {
+    if (clipRound) {
       ctx.beginPath();
-      ctx.arc(outW / 2, outH / 2, Math.min(outW, outH) / 2, 0, Math.PI * 2);
+      ctx.arc(canvas.width / 2, canvas.height / 2, Math.min(canvas.width, canvas.height) / 2, 0, Math.PI * 2);
       ctx.clip();
     }
 
+    // Map koordinat stage -> koordinat output canvas
+    const outScaleX = canvas.width / cropBox.width;
+    const outScaleY = canvas.height / cropBox.height;
+
+    ctx.scale(outScaleX, outScaleY);
+    ctx.translate(-cropBox.x, -cropBox.y);
+
+    // Terapkan transformasi persis seperti CSS pada elemen <img>
+    ctx.translate(imgCenterX, imgCenterY);
+    ctx.scale(zoom, zoom);
+    ctx.rotate((rotation * Math.PI) / 180);
+    ctx.scale(flipH ? -1 : 1, 1);
+
     try {
-      ctx.drawImage(img, srcX, srcY, srcW, srcH, 0, 0, outW, outH);
-    } catch (e) {
+      ctx.drawImage(img, -imageSize.width / 2, -imageSize.height / 2, imageSize.width, imageSize.height);
+    } catch {
       // Ignore initial render frame error
     }
     ctx.restore();
-  }, [cropBox, imagePos, imageSize, zoom, effectiveRatio, cropShape]);
+  }, [cropBox, imagePos, imageSize, zoom, rotation, flipH, getVisualOrigin]);
+
+  // Render live preview on preview canvas
+  const updateLivePreview = useCallback(() => {
+    if (!previewCanvasRef.current || !imageRef.current) return;
+    const outW = 200;
+    const outH = Math.max(40, Math.round(outW / effectiveRatio));
+    renderCroppedToCanvas(previewCanvasRef.current, outW, outH, cropShape === 'round');
+  }, [effectiveRatio, cropShape, renderCroppedToCanvas]);
 
   useEffect(() => {
     if (isOpen && imageSize.width > 0) {
@@ -340,37 +357,25 @@ const ImageCropModal = ({
 
   // Produce final cropped File and DataURL
   const handleApply = () => {
-    if (!imageRef.current) return;
-    const img = imageRef.current;
-
-    const relX = (cropBox.x - imagePos.x) / zoom;
-    const relY = (cropBox.y - imagePos.y) / zoom;
-    const relW = cropBox.width / zoom;
-    const relH = cropBox.height / zoom;
+    if (!imageRef.current || !imageSize.width || !imageSize.height) return;
 
     const scaleX = imageSize.naturalWidth / imageSize.width;
     const scaleY = imageSize.naturalHeight / imageSize.height;
+    const naturalOutW = Math.round((cropBox.width / zoom) * scaleX);
+    const naturalOutH = Math.round((cropBox.height / zoom) * scaleY);
 
-    const srcX = Math.max(0, relX * scaleX);
-    const srcY = Math.max(0, relY * scaleY);
-    const srcW = Math.min(imageSize.naturalWidth - srcX, relW * scaleX);
-    const srcH = Math.min(imageSize.naturalHeight - srcY, relH * scaleY);
-
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(srcW));
-    canvas.height = Math.max(1, Math.round(srcH));
-    const ctx = canvas.getContext('2d');
-
-    ctx.save();
-    if (rotation !== 0 || flipH) {
-      ctx.translate(canvas.width / 2, canvas.height / 2);
-      ctx.rotate((rotation * Math.PI) / 180);
-      ctx.scale(flipH ? -1 : 1, 1);
-      ctx.translate(-canvas.width / 2, -canvas.height / 2);
+    // Batasi ukuran maksimum agar file tajam namun ringan (maks 1024px sisi terpanjang)
+    const maxDim = 1024;
+    let outW = Math.max(1, naturalOutW);
+    let outH = Math.max(1, naturalOutH);
+    if (outW > maxDim || outH > maxDim) {
+      const ratio = Math.min(maxDim / outW, maxDim / outH);
+      outW = Math.max(1, Math.round(outW * ratio));
+      outH = Math.max(1, Math.round(outH * ratio));
     }
 
-    ctx.drawImage(img, srcX, srcY, srcW, srcH, 0, 0, canvas.width, canvas.height);
-    ctx.restore();
+    const canvas = document.createElement('canvas');
+    renderCroppedToCanvas(canvas, outW, outH, false);
 
     canvas.toBlob((blob) => {
       if (!blob) {

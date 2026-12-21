@@ -1,7 +1,14 @@
 export async function sendPasswordResetEmail(email: string, resetUrl: string) {
     const resendApiKey = process.env.RESEND_API_KEY;
+
+    // Selalu cetak tautan reset di terminal server untuk mempermudah testing lokal
+    console.log("\n================================================================================");
+    console.log("🔑 [PASSWORD RESET LINK - TESTING LOKAL]");
+    console.log(`Kepada        : ${email}`);
+    console.log(`Tautan Reset  : ${resetUrl}`);
+    console.log("================================================================================\n");
+
     if (!resendApiKey) {
-        console.warn("⚠️  RESEND_API_KEY is not set. Skipped sending reset email. Link:", resetUrl);
         return;
     }
 

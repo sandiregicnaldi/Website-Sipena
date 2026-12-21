@@ -210,6 +210,20 @@ export const books = pgTable("books", {
     updatedAt: timestamp("updated_at").defaultNow(),
 });
 
+// Relasi Many-to-Many Buku <-> Akun Penulis SiPena (mendukung multi-penulis & verifikasi klaim karya)
+export const bookAuthors = pgTable("book_authors", {
+    id: uuid("id").defaultRandom().primaryKey(),
+    bookId: uuid("book_id").references(() => books.id, { onDelete: "cascade" }).notNull(),
+    userId: text("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+    status: text("status").default("approved").notNull(), // 'pending' | 'approved' | 'rejected'
+    claimedBy: text("claimed_by").default("admin"), // 'author' | 'admin' | 'system'
+    notes: text("notes"),
+    createdAt: timestamp("created_at").defaultNow(),
+    updatedAt: timestamp("updated_at").defaultNow(),
+}, (table) => [
+    uniqueIndex("unique_book_author_link").on(table.bookId, table.userId),
+]);
+
 export const bookRatings = pgTable("book_ratings", {
     id: uuid("id").defaultRandom().primaryKey(),
     bookId: uuid("book_id").references(() => books.id, { onDelete: 'cascade' }).notNull(),
@@ -271,6 +285,7 @@ export const events = pgTable("events", {
     speakers: jsonb("speakers").$type<string[]>().default([]),
     maxParticipants: integer("max_participants").default(0),
     certificateToken: text("certificate_token"),
+    tokenAutoRotate: boolean("token_auto_rotate").default(true),
     certificateTemplateUrl: text("certificate_template_url"),
     certNamePosY: integer("cert_name_pos_y").default(96),
     certFontSize: integer("cert_font_size").default(24),

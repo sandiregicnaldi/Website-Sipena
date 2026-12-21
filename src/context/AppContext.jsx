@@ -73,9 +73,16 @@ export function AppProvider({ children }) {
         })
     }
 
-    // Load initial data
+    // Hanya staf/admin aktif yang berhak mengakses endpoint internal Manajemen Penerbitan
+    const isStaffActive = Boolean(
+        currentUser &&
+        ['admin', 'personil', 'pegawai', 'reviewer'].includes(currentUser.role) &&
+        currentUser.status === 'active'
+    )
+
+    // Load initial data (khusus staf/admin aktif)
     const refreshData = useCallback(async () => {
-        if (!currentUser) return;
+        if (!isStaffActive) return;
         try {
             const [projRes, notifRes, nipRes, docRes, archRes] = await Promise.all([
                 api.projects.getAll(),
@@ -92,7 +99,7 @@ export function AppProvider({ children }) {
         } catch (e) {
             console.error("Failed to fetch data", e)
         }
-    }, [currentUser])
+    }, [isStaffActive])
 
     useEffect(() => {
         if (authUser && (!currentUser || currentUser.id !== authUser.id)) {
@@ -113,8 +120,8 @@ export function AppProvider({ children }) {
     }, [])
 
     useEffect(() => {
-        // Load categories dari DATABASE setelah user login
-        if (currentUser) {
+        // Load categories dari DATABASE khusus untuk staf/admin aktif
+        if (isStaffActive) {
             api.settings.getCategories()
                 .then(dbCategories => {
                     if (dbCategories && typeof dbCategories === 'object') {
@@ -123,18 +130,21 @@ export function AppProvider({ children }) {
                 })
                 .catch(e => console.warn('[settings] Gagal load categories dari DB, pakai cache lokal:', e.message))
         }
-    }, [currentUser])
+    }, [isStaffActive])
 
     useEffect(() => {
-        if (currentUser) {
+        if (isStaffActive) {
             refreshData()
             const interval = setInterval(refreshData, 10000)
             return () => clearInterval(interval)
         } else {
             setProjects([])
+            setArchivedProjects([])
             setNotifications([])
+            setNipHistory([])
+            setDocuments([])
         }
-    }, [currentUser, refreshData])
+    }, [isStaffActive, refreshData])
 
 
     // Theme persistence

@@ -450,10 +450,13 @@ export const StageService = {
 
         const requiredSkills = getRequiredSkills(stage.label);
 
-        // Fetch ALL active users, then filter in JS for skill matching.
-        // This avoids issues with Drizzle + PostgreSQL jsonb ?| operator parameterization.
+        // Fetch active internal staff users only (exclude pengunjung, penulis, calon_penulis)
+        const STAFF_ROLES = ['admin', 'personil', 'pegawai', 'reviewer', 'pj'];
         const allActiveUsers = await db.query.users.findMany({
-            where: eq(users.status, 'active'),
+            where: and(
+                eq(users.status, 'active'),
+                inArray(users.role, STAFF_ROLES)
+            ),
         });
 
         let candidates: any[];
@@ -525,9 +528,13 @@ export const StageService = {
 
         console.log(`[getCandidatesByLabel] stageLabel=${stageLabel}, requiredSkills=${JSON.stringify(requiredSkills)}`);
 
-        // Fetch ALL active users, then filter in JS for skill matching.
+        // Fetch active internal staff users only (exclude pengunjung, penulis, calon_penulis)
+        const STAFF_ROLES = ['admin', 'personil', 'pegawai', 'reviewer', 'pj'];
         const allActiveUsers = await db.query.users.findMany({
-            where: eq(users.status, 'active'),
+            where: and(
+                eq(users.status, 'active'),
+                inArray(users.role, STAFF_ROLES)
+            ),
         });
 
         let candidates: any[];

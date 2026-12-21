@@ -198,9 +198,13 @@ export async function autoAssignStages(
         ...(categoriesMap?.terbitan?.stages || [])
     ];
 
-    // Ambil semua user aktif sekaligus (1 query, efisien)
+    // Ambil semua staf/personil internal aktif sekaligus (kecualikan pengunjung/penulis/calon_penulis)
+    const STAFF_ROLES = ["admin", "personil", "pegawai", "reviewer", "pj"];
     const allActiveUsers = await db.query.users.findMany({
-        where: eq(users.status, "active"),
+        where: and(
+            eq(users.status, "active"),
+            inArray(users.role, STAFF_ROLES)
+        ),
         columns: { id: true, name: true, skills: true, createdAt: true },
     });
 
@@ -281,7 +285,7 @@ export async function autoAssignStages(
                     stageStartDate = getPrereqDeadline('kendali kualitas') || new Date(startDate);
                 } else if (norm.includes('dummy final')) {
                     stageStartDate = getPrereqDeadline('isbn') || new Date(startDate);
-                } else if (norm.includes('unggah ke sipena') || norm.includes('sipena')) {
+                } else if (norm.includes('unggah ke sipena') || norm.includes('upload ke sipena') || norm.includes('unggah sipena')) {
                     stageStartDate = getPrereqDeadline('dummy final') || new Date(startDate);
                 } else if (norm.includes('surat keterangan terbit') || norm.includes('serah terima')) {
                     stageStartDate = getPrereqDeadline('sipena') || new Date(startDate);

@@ -28,6 +28,7 @@ import {
   ArrowUpRight
 } from 'lucide-react';
 import { SipenaAPI } from '../../lib/api';
+import { api } from '../../services/api';
 import './AdminLayout.css';
 import './AdminDashboard.css';
 
@@ -175,8 +176,23 @@ const AdminDashboard = () => {
     }
   };
 
+  const [pendingAuthorApplicants, setPendingAuthorApplicants] = useState([]);
+  const [pendingBookClaimsCount, setPendingBookClaimsCount] = useState(0);
+
   useEffect(() => {
     fetchDashboardData(selectedYear);
+    // Ambil daftar permintaan verifikasi penulis (calon_penulis) dan klaim karya pending untuk notifikasi admin
+    api.admin.getUsers()
+      .then((rawUsers) => {
+        const applicants = (rawUsers || []).filter(u => u.role === 'calon_penulis');
+        setPendingAuthorApplicants(applicants);
+      })
+      .catch(() => {});
+    SipenaAPI.getAdminBookClaims('pending')
+      .then((claims) => {
+        setPendingBookClaimsCount(Array.isArray(claims) ? claims.length : 0);
+      })
+      .catch(() => {});
   }, []);
 
   const handleYearChange = (e) => {
@@ -231,6 +247,83 @@ const AdminDashboard = () => {
           </button>
         </div>
       </div>
+
+      {/* Banner Notifikasi Permintaan Verifikasi Penulis & Klaim Karya */}
+      {(pendingAuthorApplicants.length > 0 || pendingBookClaimsCount > 0) && (
+        <div style={{
+          display: 'flex', flexDirection: 'column', gap: '0.65rem', marginBottom: '1.25rem'
+        }}>
+          {pendingAuthorApplicants.length > 0 && (
+            <div style={{
+              background: 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)',
+              border: '1px solid #93c5fd',
+              borderRadius: '12px',
+              padding: '0.9rem 1.15rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '1rem',
+              flexWrap: 'wrap',
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div style={{ width: 36, height: 36, borderRadius: '10px', background: '#1c51a1', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <PenTool size={18} />
+                </div>
+                <div>
+                  <div style={{ fontWeight: 700, color: '#1e3a8a', fontSize: '0.92rem' }}>
+                    {pendingAuthorApplicants.length} Permintaan Verifikasi Penulis Menunggu Tinjauan
+                  </div>
+                  <div style={{ fontSize: '0.8rem', color: '#1d4ed8' }}>
+                    Pengaju: {pendingAuthorApplicants.slice(0, 3).map(a => a.name || a.email).join(', ')}
+                    {pendingAuthorApplicants.length > 3 ? ` dan ${pendingAuthorApplicants.length - 3} lainnya` : ''}
+                  </div>
+                </div>
+              </div>
+              <Link
+                to="/admin/pengguna/pengunjung"
+                className="btn btn-primary"
+                style={{ padding: '0.45rem 0.9rem', fontSize: '0.8rem', textDecoration: 'none', whiteSpace: 'nowrap' }}
+              >
+                Tinjau Verifikasi Penulis →
+              </Link>
+            </div>
+          )}
+          {pendingBookClaimsCount > 0 && (
+            <div style={{
+              background: 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)',
+              border: '1px solid #fcd34d',
+              borderRadius: '12px',
+              padding: '0.85rem 1.15rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '1rem',
+              flexWrap: 'wrap',
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <div style={{ width: 36, height: 36, borderRadius: '10px', background: '#d97706', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <BookOpen size={18} />
+                </div>
+                <div>
+                  <div style={{ fontWeight: 700, color: '#92400e', fontSize: '0.9rem' }}>
+                    {pendingBookClaimsCount} Pengajuan Klaim Karya Buku Menunggu Persetujuan
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: '#b45309' }}>
+                    Verifikasi klaim karya penulis agar tampil akurat di halaman detail penulis.
+                  </div>
+                </div>
+              </div>
+              <Link
+                to="/admin/katalog"
+                className="btn btn-primary"
+                style={{ padding: '0.45rem 0.9rem', fontSize: '0.8rem', background: '#d97706', borderColor: '#d97706', textDecoration: 'none', whiteSpace: 'nowrap' }}
+              >
+                Verifikasi Klaim Buku →
+              </Link>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Stat cards */}
       <div className="admin-stat-grid">

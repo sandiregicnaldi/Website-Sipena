@@ -89,12 +89,12 @@ app.post(
                 email,
                 ip,
                 userAgent: req.headers["user-agent"] as string,
-                reason: "Jawaban angka CAPTCHA tidak tepat atau belum diisi",
+                reason: "Kode CAPTCHA tidak tepat atau belum diisi",
                 consecutiveFailures: failures,
             });
             return res.status(400).json({
-                error: "Jawaban angka CAPTCHA tidak tepat atau belum diisi. Silakan hitung kembali.",
-                message: "Jawaban angka CAPTCHA tidak tepat atau belum diisi. Silakan hitung kembali.",
+                error: "Kode CAPTCHA tidak tepat atau belum diisi. Silakan periksa kembali.",
+                message: "Kode CAPTCHA tidak tepat atau belum diisi. Silakan periksa kembali.",
                 isCaptchaError: true,
                 requiresCaptcha: true,
                 consecutiveFailures: failures,
@@ -379,6 +379,7 @@ async function runMigrations() {
     }
     try {
         await db.execute(`ALTER TABLE events ADD COLUMN IF NOT EXISTS certificate_token TEXT`);
+        await db.execute(`ALTER TABLE events ADD COLUMN IF NOT EXISTS token_auto_rotate BOOLEAN DEFAULT TRUE`);
         await db.execute(`ALTER TABLE events ADD COLUMN IF NOT EXISTS is_claim_open BOOLEAN DEFAULT FALSE`);
         await db.execute(`ALTER TABLE events ADD COLUMN IF NOT EXISTS claim_opens_at TEXT`);
         await db.execute(`ALTER TABLE events ADD COLUMN IF NOT EXISTS time TEXT`);
@@ -677,6 +678,36 @@ async function runMigrations() {
             console.log("[migration] Synced manuscripts, books, and upgraded published authors to role 'penulis'");
         } catch (e) {
             console.warn("[migration] manuscripts/books sync skipped:", (e as Error).message);
+        }
+
+        // Pastikan tabel relasi many-to-many book_authors tersedia & backfill dari books.author_id
+        try {
+            await db.execute(sql`
+                CREATE TABLE IF NOT EXISTS book_authors (
+                    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    book_id UUID NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+                    user_id TEXT NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+                    status TEXT NOT NULL DEFAULT 'approved',
+                    claimed_by TEXT DEFAULT 'admin',
+                    notes TEXT,
+                    created_at TIMESTAMP DEFAULT NOW(),
+                    updated_at TIMESTAMP DEFAULT NOW()
+                )
+            `);
+            await db.execute(sql`
+                CREATE UNIQUE INDEX IF NOT EXISTS unique_book_author_link
+                ON book_authors (book_id, user_id)
+            `);
+            await db.execute(sql`
+                INSERT INTO book_authors (book_id, user_id, status, claimed_by)
+                SELECT id, author_id, 'approved', 'system'
+                FROM books
+                WHERE author_id IS NOT NULL
+                ON CONFLICT (book_id, user_id) DO NOTHING
+            `);
+            console.log("[migration] Ensured book_authors table and backfilled existing author_id links");
+        } catch (e) {
+            console.warn("[migration] book_authors migration skipped:", (e as Error).message);
         }
 
         console.log("[migration] Workflow sync completed successfully!");

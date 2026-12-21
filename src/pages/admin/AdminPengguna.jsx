@@ -896,6 +896,13 @@ const AdminPengguna = () => {
         }
       });
 
+      // Urutkan agar Calon Penulis (yang mengajukan verifikasi) selalu tampil di paling atas
+      mapped.pengunjung.sort((a, b) => {
+        if (a.pengajuanPenulis && !b.pengajuanPenulis) return -1;
+        if (!a.pengajuanPenulis && b.pengajuanPenulis) return 1;
+        return 0;
+      });
+
       setUsers(mapped);
     } catch (err) {
       console.error('Failed to load users in AdminPengguna:', err);

@@ -58,14 +58,14 @@ function App() {
                     {/* ── Admin SiPena Portal ── */}
                     <Route path="/admin/*" element={<AdminLayout />} />
 
-                    {/* ── Standalone Auth Page (Full-screen Split Layout) ── */}
+                    {/* ── Standalone Auth Pages (Full-screen Split Layout) ── */}
                     <Route path="/login" element={<LoginPage />} />
+                    <Route path="/reset-password" element={<ResetPasswordPage />} />
 
                     {/* ── Public routes (Header + Footer via PublicLayout) ── */}
                     <Route element={<PublicLayout />}>
                       <Route path="/"            element={<Home />} />
                       <Route path="/verify-email" element={<VerifyEmailPage />} />
-                      <Route path="/reset-password" element={<ResetPasswordPage />} />
                       <Route path="/buku"        element={<BooksPage />} />
                       <Route path="/buku/:id"    element={<BookDetail />} />
                       <Route path="/penulis"     element={<AuthorsPage />} />

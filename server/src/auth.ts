@@ -2,6 +2,7 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { hashPassword, verifyPassword as defaultVerifyPassword } from "better-auth/crypto";
 import crypto from "crypto";
+import os from "os";
 import { db } from "./db";
 import * as schema from "./db/schema";
 import { sendPasswordResetEmail, sendVerificationEmail } from "./lib/resend";
@@ -81,6 +82,20 @@ export const auth = betterAuth({
         // Tambahkan semua port localhost yang mungkin dipakai Vite saat dev
         for (let port = 5173; port <= 5180; port++) {
             origins.push(`http://localhost:${port}`);
+        }
+        // Di mode non-production, izinkan juga IP LAN lokal PC ini (untuk testing tim satu WiFi/LAN)
+        if (process.env.NODE_ENV !== "production") {
+            const nets = os.networkInterfaces();
+            for (const ifaceList of Object.values(nets)) {
+                for (const iface of ifaceList || []) {
+                    if (iface.family === "IPv4" && !iface.internal) {
+                        origins.push(`http://${iface.address}`);
+                        for (let port = 5173; port <= 5180; port++) {
+                            origins.push(`http://${iface.address}:${port}`);
+                        }
+                    }
+                }
+            }
         }
         // Tambahkan varian nip.io jika FRONTEND_URL berbasis IP
         const ipMatch = frontendUrl.match(/(\d+\.\d+\.\d+\.\d+)/);

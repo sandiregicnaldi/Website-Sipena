@@ -268,28 +268,34 @@
   pointer-events: none;
 }
 
-.input-with-icon input,
-.input-with-icon select,
-.input-with-icon textarea {
+.login-split-page .input-with-icon input,
+.login-split-page .input-with-icon select,
+.login-split-page .input-with-icon textarea {
   width: 100%;
   padding: 0.72rem 0.95rem 0.72rem 2.65rem;
-  border: 1px solid #cbd5e1;
+  border: 1px solid #c7d7f0;
   border-radius: 10px;
   font-size: 0.9rem;
   color: #0f172a;
-  background-color: #f8fafc;
+  background-color: #edf4ff;
   transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
   font-family: inherit;
   appearance: none;
 }
 
-.input-with-icon input:focus,
-.input-with-icon select:focus,
-.input-with-icon textarea:focus {
+.login-split-page .input-with-icon input:hover,
+.login-split-page .input-with-icon select:hover,
+.login-split-page .input-with-icon textarea:hover {
+  border-color: #93b4e8;
+}
+
+.login-split-page .input-with-icon input:focus,
+.login-split-page .input-with-icon select:focus,
+.login-split-page .input-with-icon textarea:focus {
   outline: none;
   background-color: #ffffff;
   border-color: #0066dc;
-  box-shadow: 0 0 0 3px rgba(0, 102, 220, 0.12);
+  box-shadow: 0 0 0 3px rgba(0, 102, 220, 0.14);
 }
 
 .input-with-icon input::placeholder,

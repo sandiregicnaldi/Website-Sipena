@@ -115,8 +115,8 @@ export const AuthProvider = ({ children }) => {
 
   const login = async (userData) => {
     if (demoMode) {
-      if (userData.localAnswer && String(userData.captchaAnswer || '').trim() !== String(userData.localAnswer).trim()) {
-        const err = new Error('Jawaban angka CAPTCHA belum tepat. Silakan hitung ulang.');
+      if (userData.localAnswer && String(userData.captchaAnswer || '').trim().toUpperCase() !== String(userData.localAnswer).trim().toUpperCase()) {
+        const err = new Error('Kode CAPTCHA belum tepat. Silakan periksa kembali.');
         err.status = 400;
         err.isCaptchaError = true;
         err.requiresCaptcha = true;
@@ -254,8 +254,8 @@ export const AuthProvider = ({ children }) => {
         kelurahan: profileData.kelurahan,
       }).catch(err => console.warn('[BetterAuth] updateUser sync:', err));
 
-      // 3. Segarkan sesi pengguna di Better Auth
-      await authClient.getSession();
+      // 3. Segarkan sesi pengguna di Better Auth (bypass cookieCache agar foto & profil terbaru langsung terbaca saat refresh)
+      await authClient.getSession({ query: { disableCookieCache: true } });
     } catch (err) {
       console.error("Gagal memperbarui profil", err);
       throw err;

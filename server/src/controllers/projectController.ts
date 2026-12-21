@@ -5,8 +5,8 @@ import { z } from "zod";
 import { CATEGORIES } from "../data/categories";
 import { writeAuditLog } from "../services/logService";
 import { db } from "../db";
-import { manuscripts } from "../db/schema";
-import { eq, and } from "drizzle-orm";
+import { manuscripts, projects, users } from "../db/schema";
+import { eq, and, ilike } from "drizzle-orm";
 
 const createProjectSchema = z.object({
     title: z.string().min(3),
@@ -190,6 +190,57 @@ export const ProjectController = {
                 return res.status(400).json({ error: error.errors });
             }
             res.status(500).json({ error: "Gagal menduplikasi proyek" });
+        }
+    },
+
+    // Ambil kode provinsi & kota/kabupaten penulis terkait proyek untuk prefill Generator NIP inline
+    async getAuthorRegion(req: Request, res: Response) {
+        try {
+            const projectId = String(req.params.id);
+            const project = await db.query.projects.findFirst({
+                where: eq(projects.id, projectId),
+            });
+            if (!project) {
+                return res.status(404).json({ error: "Proyek tidak ditemukan" });
+            }
+
+            let authorUser: { id: string; name: string; provinsi: string | null; kota: string | null; domisili: string | null } | undefined;
+            let source: "manuscript" | "author_name" | "none" = "none";
+
+            // 1. Cek relasi pasti lewat naskah (manuscripts.projectId)
+            const linkedManuscript = await db.query.manuscripts.findFirst({
+                where: eq(manuscripts.projectId, projectId),
+            });
+            if (linkedManuscript?.authorId) {
+                authorUser = await db.query.users.findFirst({
+                    where: eq(users.id, linkedManuscript.authorId),
+                    columns: { id: true, name: true, provinsi: true, kota: true, domisili: true },
+                });
+                if (authorUser) source = "manuscript";
+            }
+
+            // 2. Fallback: cocokkan nama persis project.author ke tabel users
+            if (!authorUser && project.author && project.author.trim()) {
+                const firstAuthor = project.author.split(/[,;|/&\n]|\bdan\b/i)[0].trim();
+                if (firstAuthor.length >= 3) {
+                    authorUser = await db.query.users.findFirst({
+                        where: ilike(users.name, firstAuthor),
+                        columns: { id: true, name: true, provinsi: true, kota: true, domisili: true },
+                    });
+                    if (authorUser) source = "author_name";
+                }
+            }
+
+            res.json({
+                authorName: authorUser?.name || project.author || null,
+                provinsi: authorUser?.provinsi || null,
+                kota: authorUser?.kota || null,
+                domisili: authorUser?.domisili || null,
+                source,
+            });
+        } catch (error) {
+            console.error("[ProjectController.getAuthorRegion] Error:", error);
+            res.status(500).json({ error: "Gagal mengambil data wilayah penulis" });
         }
     }
 };

@@ -107,22 +107,24 @@ export const loginRateLimiter = rateLimit({
 });
 
 // ── 2. CAPTCHA Generator & Verifier ─────────────────────────────────────────
-export function generateCaptchaChallenge(): { token: string; question: string; num1: number; num2: number } {
-    const num1 = Math.floor(Math.random() * 12) + 1;
-    const num2 = Math.floor(Math.random() * 12) + 1;
-    const answer = String(num1 + num2);
+const CAPTCHA_CHARSET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+export function generateCaptchaChallenge(): { token: string; code: string; question: string } {
+    let code = "";
+    for (let i = 0; i < 4; i++) {
+        code += CAPTCHA_CHARSET[Math.floor(Math.random() * CAPTCHA_CHARSET.length)];
+    }
     const token = crypto.randomUUID();
 
     captchaStore.set(token, {
-        answer,
+        answer: code,
         expiresAt: Date.now() + 5 * 60 * 1000, // berlaku 5 menit
     });
 
     return {
         token,
-        question: `Berapa hasil dari ${num1} + ${num2}?`,
-        num1,
-        num2,
+        code,
+        question: `Ketik kode ${code}`,
     };
 }
 
@@ -134,7 +136,7 @@ export function verifyCaptchaSolution(token: string, answer: string): boolean {
         captchaStore.delete(token);
         return false;
     }
-    const isValid = record.answer.trim() === String(answer).trim();
+    const isValid = record.answer.trim().toUpperCase() === String(answer).trim().toUpperCase();
     if (isValid) {
         // Hapus token setelah digunakan sekali pakai
         captchaStore.delete(token);

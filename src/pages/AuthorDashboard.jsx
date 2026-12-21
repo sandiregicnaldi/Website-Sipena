@@ -2,12 +2,12 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useNavigate, useLocation, Link, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useDialog } from '../context/DialogContext';
-import { SipenaAPI } from '../lib/api';
+import { SipenaAPI, authClient } from '../lib/api';
 import {
   User, Mail, MapPin, Calendar, Building2, Briefcase,
   Globe, FileText, Plus, Trash2, Save, Camera, ArrowLeft, Link as LinkIcon, Type, Hash, AlignLeft, Link2, CheckCircle, Download, PenTool, ExternalLink, Key, Sparkles, Clock, AlertCircle, BookOpen, Loader2, Award, Check
 } from 'lucide-react';
-import jsPDF from 'jspdf';
+import { generateAndDownloadCertificatePDF } from '../utils/certificatePdf';
 import ImageCropModal from '../components/ImageCropModal';
 import './AuthorDashboard.css';
 
@@ -77,6 +77,14 @@ const AuthorDashboard = () => {
   // State untuk Kegiatan Saya (Live dari Database)
   const [kegiatanList, setKegiatanList] = useState([]);
   const [loadingKegiatan, setLoadingKegiatan] = useState(false);
+
+  // State untuk Klaim Karya Perpusnas Press (Verifikasi Admin)
+  const [bookClaims, setBookClaims] = useState([]);
+  const [loadingClaims, setLoadingClaims] = useState(false);
+  const [claimSearch, setClaimSearch] = useState('');
+  const [claimCatalogResults, setClaimCatalogResults] = useState([]);
+  const [searchingCatalog, setSearchingCatalog] = useState(false);
+  const [submittingClaimId, setSubmittingClaimId] = useState(null);
 
   const location = useLocation();
   const searchParams = new URLSearchParams(location.search);
@@ -184,6 +192,80 @@ const AuthorDashboard = () => {
     fetchUserManuscripts();
   }, [user, location.state?.tab]);
 
+  // Fetch klaim karya Perpusnas Press milik penulis
+  const fetchMyBookClaims = async () => {
+    if (!user?.id) return;
+    setLoadingClaims(true);
+    try {
+      const data = await SipenaAPI.getMyBookClaims();
+      setBookClaims(Array.isArray(data) ? data : []);
+    } catch (err) {
+      console.warn('Gagal mengambil klaim karya:', err);
+    } finally {
+      setLoadingClaims(false);
+    }
+  };
+
+  useEffect(() => {
+    if (user?.id) {
+      fetchMyBookClaims();
+    }
+  }, [user?.id]);
+
+  // Pencarian katalog buku Perpusnas Press untuk klaim karya (debounce 350ms)
+  useEffect(() => {
+    const q = claimSearch.trim();
+    if (q.length < 2) {
+      setClaimCatalogResults([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      setSearchingCatalog(true);
+      try {
+        const res = await SipenaAPI.getBooks({ search: q, limit: 8 });
+        const list = Array.isArray(res) ? res : (Array.isArray(res?.books) ? res.books : []);
+        setClaimCatalogResults(list.slice(0, 8));
+      } catch {
+        setClaimCatalogResults([]);
+      } finally {
+        setSearchingCatalog(false);
+      }
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [claimSearch]);
+
+  const handleClaimBook = async (bookId) => {
+    setSubmittingClaimId(bookId);
+    try {
+      const res = await SipenaAPI.claimBook(bookId);
+      showToast({ message: res?.message || 'Klaim karya berhasil diajukan. Menunggu persetujuan Admin.', type: 'success' });
+      setClaimSearch('');
+      setClaimCatalogResults([]);
+      await fetchMyBookClaims();
+    } catch (err) {
+      showToast({ message: err.response?.data?.error || err.message || 'Gagal mengajukan klaim karya.', type: 'error' });
+    } finally {
+      setSubmittingClaimId(null);
+    }
+  };
+
+  const handleRemoveBookClaim = async (bookId, bookTitle) => {
+    const ok = await showConfirm({
+      title: 'Hapus / Batalkan Tautan Karya',
+      message: `Hapus tautan buku "${bookTitle}" dari profil Anda?`,
+      type: 'danger',
+      confirmText: 'Ya, Hapus'
+    });
+    if (!ok) return;
+    try {
+      await SipenaAPI.removeMyBookClaim(bookId);
+      showToast({ message: 'Tautan karya berhasil dihapus dari profil Anda.', type: 'success' });
+      await fetchMyBookClaims();
+    } catch (err) {
+      showToast({ message: err.response?.data?.error || 'Gagal menghapus tautan karya.', type: 'error' });
+    }
+  };
+
   const hasPublishedManuscript = naskahList.some(n => n.status === 'Sudah Terbit' || n.rawStatus === 'published');
   const hasAuthorAccess = isAuthor || user?.role === 'penulis' || hasPublishedManuscript;
 
@@ -241,29 +323,36 @@ const AuthorDashboard = () => {
     // Tampilkan preview foto yang telah dipotong
     setForm(prev => ({ ...prev, fotoProfil: croppedDataUrl }));
 
-    // Langsung unggah foto ke server via endpoint khusus avatar
+    // Langsung unggah foto ke server DAN simpan permanen ke database user agar bertahan saat refresh
     try {
       setIsUploadingPhoto(true);
-      showToast({ message: 'Mengunggah foto profil ke server...', type: 'info' });
+      showToast({ message: 'Mengunggah & menyimpan foto profil...', type: 'info' });
       const uploadRes = await SipenaAPI.uploadAvatar(croppedFile);
       if (uploadRes?.url) {
-        setForm(prev => ({ ...prev, fotoProfil: uploadRes.url }));
-        showToast({ message: 'Foto profil berhasil diunggah! Jangan lupa klik "Simpan Perubahan"!', type: 'success' });
+        const updatedForm = { ...form, fotoProfil: uploadRes.url, image: uploadRes.url };
+        setForm(updatedForm);
+        await updateProfile(updatedForm);
+        showToast({ message: 'Foto profil berhasil diunggah dan tersimpan permanen!', type: 'success' });
       }
     } catch (err) {
-      console.warn('Gagal unggah foto saat crop, akan disimpan saat klik Simpan Perubahan:', err);
-      showToast({ message: 'Foto profil berhasil dipotong. Jangan lupa klik "Simpan Perubahan"!', type: 'info' });
+      console.error('Gagal unggah/simpan foto profil:', err);
+      showToast({ message: 'Gagal menyimpan foto profil: ' + (err.response?.data?.error || err.message || 'Coba lagi'), type: 'error' });
     } finally {
       setIsUploadingPhoto(false);
     }
   };
 
   const handleAddKarya = () => {
-    if (!newKarya.judul.trim()) return;
+    if (!newKarya.judul.trim()) {
+      showToast({ message: 'Mohon isi Judul Buku terlebih dahulu sebelum menambahkan ke draf.', type: 'error' });
+      return;
+    }
     setForm(prev => ({
       ...prev,
       karyaEksternal: [...prev.karyaEksternal, { 
         ...newKarya, 
+        judul: newKarya.judul.trim(),
+        penerbit: newKarya.penerbit.trim(),
         storeName: newKarya.storeName.trim() || 'Toko Buku',
         id: Date.now() 
       }]
@@ -298,7 +387,20 @@ const AuthorDashboard = () => {
       showToast({ message: 'Mohon isi biografi singkat kepenulisan Anda', type: 'error' });
       return;
     }
-    if (form.karyaEksternal.length === 0) {
+
+    // Jika pengguna sudah mengetik buku di kolom input tapi lupa klik "+ Tambahkan Buku ke Draf", ikut sertakan otomatis
+    let karyaToSubmit = Array.isArray(form.karyaEksternal) ? [...form.karyaEksternal] : [];
+    if (newKarya.judul.trim()) {
+      karyaToSubmit.push({
+        ...newKarya,
+        judul: newKarya.judul.trim(),
+        penerbit: newKarya.penerbit.trim(),
+        storeName: newKarya.storeName.trim() || 'Toko Buku',
+        id: Date.now(),
+      });
+    }
+
+    if (karyaToSubmit.length === 0) {
       showToast({ message: 'Mohon tambahkan minimal 1 buku yang pernah Anda terbitkan', type: 'error' });
       return;
     }
@@ -319,8 +421,12 @@ const AuthorDashboard = () => {
       setIsSubmittingVerification(true);
       const res = await SipenaAPI.submitAuthorRequest({
         ...form,
+        karyaEksternal: karyaToSubmit,
         token: tokenAkselerasi.trim()
       });
+
+      // Wajib bypass cookieCache Better Auth agar role baru ('penulis' / 'calon_penulis') & bio langsung terbaca setelah reload
+      await authClient.getSession({ query: { disableCookieCache: true } }).catch(() => {});
 
       if (res.instantApproved) {
         await showAlert({
@@ -329,7 +435,7 @@ const AuthorDashboard = () => {
           type: 'success',
           confirmText: 'Mulai Kelola Profil'
         });
-        window.location.reload();
+        window.location.href = '/profil-saya?tab=karya';
       } else {
         await showAlert({
           title: 'Pengajuan Berhasil Dikirim',
@@ -342,7 +448,7 @@ const AuthorDashboard = () => {
     } catch (err) {
       showAlert({
         title: 'Pengajuan Gagal',
-        message: err.message || 'Terjadi kesalahan saat mengirim pengajuan verifikasi.',
+        message: err.response?.data?.error || err.message || 'Terjadi kesalahan saat mengirim pengajuan verifikasi.',
         type: 'danger',
         confirmText: 'Tutup'
       });
@@ -411,137 +517,18 @@ const AuthorDashboard = () => {
   const downloadSertifikat = async (kegiatan) => {
     if (!kegiatan) return;
     try {
-      const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-      const width = 297;
-      const height = 210;
-
-      const templateUrl = kegiatan.certificateTemplateUrl || kegiatan.certificate_template_url;
-      const recipientName = kegiatan.nama || user?.namaLengkap || user?.name || user?.username || 'Peserta Terdaftar';
-      const namePosY = Number(kegiatan.certNamePosY || kegiatan.cert_name_pos_y) || 96;
-      const certFontSize = Number(kegiatan.certFontSize || kegiatan.cert_font_size) || 24;
-      const certFontFamily = String(kegiatan.certFontFamily || kegiatan.cert_font_family || 'helvetica').toLowerCase();
-      const validFont = ['helvetica', 'times', 'courier'].includes(certFontFamily) ? certFontFamily : 'helvetica';
-      const certNumber = kegiatan.certificateNumber || `SIPENA/CERT/${new Date().getFullYear()}/XI/0001`;
-
-      let hasCustomTemplate = false;
-
-      if (templateUrl) {
-        try {
-          const img = await new Promise((resolve, reject) => {
-            const i = new window.Image();
-            i.crossOrigin = 'anonymous';
-            i.onload = () => resolve(i);
-            i.onerror = reject;
-            i.src = templateUrl;
-          });
-          doc.addImage(img, 'PNG', 0, 0, width, height);
-          hasCustomTemplate = true;
-        } catch (imgErr) {
-          console.warn('Template sertifikat kustom tidak dapat dimuat sebagai gambar, menggunakan format standar:', imgErr);
-        }
-      }
-
-      if (!hasCustomTemplate) {
-        // Background
-        doc.setFillColor(250, 250, 252);
-        doc.rect(0, 0, width, height, 'F');
-
-        // Bingkai ganda elegan (Biru Perpusnas & Emas)
-        doc.setDrawColor(30, 58, 138); // Blue 900
-        doc.setLineWidth(2.5);
-        doc.rect(10, 10, width - 20, height - 20);
-
-        doc.setDrawColor(202, 138, 4); // Amber 600
-        doc.setLineWidth(0.8);
-        doc.rect(14, 14, width - 28, height - 28);
-
-        // Header Lembaga
-        doc.setFontSize(11);
-        doc.setFont('helvetica', 'bold');
-        doc.setTextColor(30, 58, 138);
-        doc.text('PERPUSNAS PRESS • PERPUSTAKAAN NASIONAL REPUBLIK INDONESIA', 148.5, 30, { align: 'center' });
-
-        doc.setFontSize(8.5);
-        doc.setFont('helvetica', 'normal');
-        doc.setTextColor(100, 116, 139);
-        doc.text('Sistem Informasi & Pengelolaan Penerbitan Buku SiPena', 148.5, 36, { align: 'center' });
-
-        // Judul Sertifikat
-        doc.setFontSize(26);
-        doc.setFont('helvetica', 'bold');
-        doc.setTextColor(15, 23, 42);
-        doc.text('SERTIFIKAT KEHADIRAN', 148.5, 54, { align: 'center' });
-
-        // Nomor Registrasi Sertifikat Resmi
-        doc.setFontSize(10);
-        doc.setFont('helvetica', 'normal');
-        doc.setTextColor(71, 85, 105);
-        doc.text(`Nomor Registrasi: ${certNumber}`, 148.5, 62, { align: 'center' });
-
-        // Diberikan kepada
-        doc.setFontSize(12);
-        doc.setTextColor(100, 116, 139);
-        doc.text('Diberikan dengan hormat kepada:', 148.5, 80, { align: 'center' });
-
-        // Keterangan Partisipasi
-        doc.setFontSize(12);
-        doc.setFont('helvetica', 'normal');
-        doc.setTextColor(71, 85, 105);
-        doc.text('Atas partisipasi aktif dan kehadirannya dalam kegiatan:', 148.5, 120, { align: 'center' });
-
-        // Judul Kegiatan
-        doc.setFontSize(16);
-        doc.setFont('helvetica', 'bold');
-        doc.setTextColor(15, 23, 42);
-        doc.text(kegiatan.judul || 'Kegiatan SiPena', 148.5, 134, { align: 'center' });
-
-        // Tanggal
-        const eventDateStr = formatTanggal(kegiatan.tanggal);
-        doc.setFontSize(10.5);
-        doc.setFont('helvetica', 'normal');
-        doc.setTextColor(100, 116, 139);
-        doc.text(`Diselenggarakan pada ${eventDateStr} ${kegiatan.jamKegiatan ? `• ${kegiatan.jamKegiatan}` : ''}`, 148.5, 144, { align: 'center' });
-
-        // Tanda Tangan
-        doc.setDrawColor(226, 232, 240);
-        doc.setLineWidth(0.5);
-        doc.line(40, 168, 100, 168);
-        doc.line(197, 168, 257, 168);
-
-        doc.setFontSize(9.5);
-        doc.setFont('helvetica', 'bold');
-        doc.setTextColor(30, 58, 138);
-        doc.text('Panitia Pelaksana', 70, 175, { align: 'center' });
-        doc.text('Perpusnas Press', 227, 175, { align: 'center' });
-
-        doc.setFontSize(8);
-        doc.setFont('helvetica', 'normal');
-        doc.setTextColor(148, 163, 184);
-        doc.text('Dokumen ini resmi diterbitkan secara elektronik melalui Portal SiPena Perpusnas Press.', 148.5, 194, { align: 'center' });
-      } else {
-        // Pada template kustom: tetap cetak nomor registrasi di guideline atas jika disediakan
-        doc.setFontSize(9.5);
-        doc.setFont('helvetica', 'normal');
-        doc.setTextColor(71, 85, 105);
-        doc.text(`Nomor Registrasi: ${certNumber}`, 148.5, 62, { align: 'center' });
-      }
-
-      // Nama Peserta (Menggunakan posisi vertikal kustom certNamePosY, ukuran font, dan jenis font)
-      doc.setFontSize(certFontSize);
-      doc.setFont(validFont, 'bold');
-      doc.setTextColor(30, 58, 138);
-      doc.text(recipientName, 148.5, namePosY, { align: 'center' });
-
-      // Instansi jika ada
-      if (kegiatan.instansi) {
-        doc.setFontSize(Math.max(9, Math.round(certFontSize * 0.45)));
-        doc.setFont(validFont, 'italic');
-        doc.setTextColor(71, 85, 105);
-        doc.text(kegiatan.instansi, 148.5, namePosY + (certFontSize * 0.35), { align: 'center' });
-      }
-
-      const certTitle = (kegiatan.judul || 'Kegiatan').replace(/[^a-zA-Z0-9]/g, '_');
-      doc.save(`Sertifikat_${certTitle}.pdf`);
+      await generateAndDownloadCertificatePDF({
+        templateUrl: kegiatan.certificateTemplateUrl || kegiatan.certificate_template_url,
+        recipientName: kegiatan.nama || user?.namaLengkap || user?.name || user?.username || 'Peserta Terdaftar',
+        institution: kegiatan.instansi || '',
+        certNumber: kegiatan.certificateNumber || `SIPENA/CERT/${new Date().getFullYear()}/XI/0001`,
+        eventTitle: kegiatan.judul || 'Kegiatan SiPena',
+        eventDateStr: formatTanggal(kegiatan.tanggal),
+        eventTimeStr: kegiatan.jamKegiatan || '',
+        namePosY: kegiatan.certNamePosY || kegiatan.cert_name_pos_y || 96,
+        certFontSize: kegiatan.certFontSize || kegiatan.cert_font_size || 24,
+        certFontFamily: kegiatan.certFontFamily || kegiatan.cert_font_family || 'helvetica',
+      });
       showToast({ message: 'Sertifikat berhasil diunduh dalam format PDF!', type: 'success' });
     } catch (err) {
       console.error('Gagal mengunduh sertifikat:', err);
@@ -1242,6 +1229,167 @@ const AuthorDashboard = () => {
                   <button className="btn btn-primary" onClick={handleSave} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
                     <Save size={16} /> Simpan Profil Publik
                   </button>
+                </div>
+
+                {/* ── KLAIM KARYA DI PERPUSNAS PRESS (STRICT ID + VERIFIKASI ADMIN) ── */}
+                <div style={{
+                  background: '#f8fafc',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 'var(--radius-md)',
+                  padding: '1.25rem',
+                  marginBottom: '2rem',
+                }}>
+                  <h3 className="section-title-sm" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: 0 }}>
+                    <BookOpen size={18} color="#1c51a1" /> Karya di Perpusnas Press
+                  </h3>
+                  <p className="tab-desc" style={{ marginTop: '-0.35rem', marginBottom: '1rem', fontSize: '0.84rem' }}>
+                    Cari dan klaim buku Anda yang telah terbit di Perpusnas Press. Demi keakuratan data penulis, setiap klaim akan <strong>diverifikasi oleh Admin</strong> terlebih dahulu sebelum tampil di halaman publik Anda.
+                  </p>
+
+                  {/* Search Katalog Buku */}
+                  <div style={{ position: 'relative', marginBottom: '1rem' }}>
+                    <input
+                      type="text"
+                      value={claimSearch}
+                      onChange={(e) => setClaimSearch(e.target.value)}
+                      placeholder="Ketik judul buku, nama penulis tercetak, atau ISBN untuk mencari di katalog Perpusnas Press..."
+                      style={{
+                        width: '100%',
+                        padding: '0.65rem 0.9rem',
+                        borderRadius: '8px',
+                        border: '1px solid #cbd5e1',
+                        fontSize: '0.875rem',
+                        background: '#ffffff',
+                        boxSizing: 'border-box',
+                      }}
+                    />
+                    {searchingCatalog && (
+                      <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '0.35rem' }}>
+                        Mencari buku di katalog Perpusnas Press...
+                      </div>
+                    )}
+                    {!searchingCatalog && claimCatalogResults.length > 0 && (
+                      <div style={{
+                        marginTop: '0.4rem',
+                        background: '#ffffff',
+                        border: '1px solid #cbd5e1',
+                        borderRadius: '8px',
+                        boxShadow: '0 8px 24px rgba(15,23,42,0.08)',
+                        maxHeight: '260px',
+                        overflowY: 'auto',
+                      }}>
+                        {claimCatalogResults.map((b) => {
+                          const alreadyClaimed = bookClaims.find(c => c.bookId === b.id);
+                          return (
+                            <div
+                              key={b.id}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: '0.75rem',
+                                padding: '0.65rem 0.85rem',
+                                borderBottom: '1px solid #f1f5f9',
+                              }}
+                            >
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <div style={{ fontWeight: 600, fontSize: '0.86rem', color: '#0f172a' }}>{b.title}</div>
+                                <div style={{ fontSize: '0.76rem', color: '#64748b' }}>
+                                  Penulis tercetak: {b.authorName || '-'} {b.year || b.publishYear ? `• ${b.year || b.publishYear}` : ''}
+                                </div>
+                              </div>
+                              {alreadyClaimed && alreadyClaimed.status !== 'rejected' ? (
+                                <span style={{
+                                  fontSize: '0.74rem',
+                                  fontWeight: 600,
+                                  padding: '3px 8px',
+                                  borderRadius: '999px',
+                                  background: alreadyClaimed.status === 'approved' ? '#dcfce7' : '#fef3c7',
+                                  color: alreadyClaimed.status === 'approved' ? '#166534' : '#92400e',
+                                  whiteSpace: 'nowrap',
+                                }}>
+                                  {alreadyClaimed.status === 'approved' ? 'Sudah Terverifikasi' : 'Menunggu Admin'}
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={submittingClaimId === b.id}
+                                  onClick={() => handleClaimBook(b.id)}
+                                  className="btn btn-primary"
+                                  style={{ padding: '0.35rem 0.75rem', fontSize: '0.76rem', whiteSpace: 'nowrap' }}
+                                >
+                                  {submittingClaimId === b.id ? 'Mengajukan...' : '+ Klaim Karya'}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Daftar Karya Perpusnas Press milik Penulis */}
+                  {loadingClaims ? (
+                    <div style={{ fontSize: '0.84rem', color: '#64748b', padding: '0.75rem 0' }}>Memuat daftar karya Perpusnas Press...</div>
+                  ) : bookClaims.length === 0 ? (
+                    <div style={{ fontSize: '0.84rem', color: '#64748b', padding: '0.75rem', background: '#ffffff', borderRadius: '8px', border: '1px dashed #cbd5e1', textAlign: 'center' }}>
+                      Belum ada buku Perpusnas Press yang tertaut ke profil Anda. Gunakan kolom pencarian di atas untuk mengajukan klaim karya.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                      {bookClaims.map((claim) => {
+                        const statusMap = {
+                          approved: { label: 'Terverifikasi', bg: '#dcfce7', color: '#166534' },
+                          pending: { label: 'Menunggu Persetujuan Admin', bg: '#fef3c7', color: '#92400e' },
+                          rejected: { label: 'Ditolak Admin', bg: '#fee2e2', color: '#991b1b' },
+                        };
+                        const st = statusMap[claim.status] || statusMap.pending;
+                        return (
+                          <div
+                            key={claim.id}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '0.75rem',
+                              background: '#ffffff',
+                              padding: '0.75rem 1rem',
+                              borderRadius: '8px',
+                              border: '1px solid #e2e8f0',
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <div style={{ flex: 1, minWidth: '200px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                <Link to={`/buku/${claim.bookId}`} style={{ fontWeight: 600, fontSize: '0.9rem', color: '#0f172a', textDecoration: 'none' }}>
+                                  {claim.bookTitle}
+                                </Link>
+                                <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: st.bg, color: st.color }}>
+                                  {st.label}
+                                </span>
+                              </div>
+                              <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '0.2rem' }}>
+                                Tercetak: {claim.bookAuthorName || '-'}{claim.bookPublishYear ? ` • ${claim.bookPublishYear}` : ''}
+                              </div>
+                              {claim.status === 'rejected' && claim.notes && (
+                                <div style={{ fontSize: '0.76rem', color: '#b91c1c', marginTop: '0.25rem' }}>
+                                  Catatan Admin: {claim.notes}
+                                </div>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveBookClaim(claim.bookId, claim.bookTitle)}
+                              className="karya-delete"
+                              title={claim.status === 'pending' ? 'Batalkan pengajuan' : 'Lepas dari profil'}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 <h3 className="section-title-sm" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>

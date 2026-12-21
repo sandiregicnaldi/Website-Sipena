@@ -79,7 +79,7 @@ async function runSecurityTests() {
 
     // Generate tantangan baru untuk jawaban benar
     const challenge2 = generateCaptchaChallenge();
-    const correctAnswer = String(challenge2.num1 + challenge2.num2);
+    const correctAnswer = challenge2.code;
     const rightValid = verifyCaptchaSolution(challenge2.token, correctAnswer);
     console.log(`✓ Jawaban benar (${correctAnswer}) diterima:`, rightValid);
 

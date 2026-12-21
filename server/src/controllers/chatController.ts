@@ -413,10 +413,12 @@ export const ChatController = {
     async getUsersForChat(req: Request, res: Response) {
         try {
             const currentUserId = req.user?.id;
+            const STAFF_ROLES = ['admin', 'personil', 'pegawai', 'reviewer', 'pj'];
             const activeUsers = await db.query.users.findMany({
                 where: and(
                     ne(users.status, 'disabled'),
-                    ne(users.id, currentUserId || '')
+                    ne(users.id, currentUserId || ''),
+                    inArray(users.role, STAFF_ROLES)
                 ),
                 columns: {
                     id: true,

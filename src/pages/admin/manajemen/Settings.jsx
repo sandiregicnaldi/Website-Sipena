@@ -508,11 +508,17 @@ function StageDependsOnPicker({ stages = [], excludeStageId = null, selected = [
 function CategoryManager({ onToast }) {
     const { categoriesMap, setCategoriesMap, isAdmin } = useApp()
 
-    // Simpan ke database setiap kali kategoriesMap berubah
-    const saveToDb = useCallback((nextMap) => {
-        api.settings.saveCategories(nextMap)
-            .catch(e => console.warn('[settings] Gagal simpan ke DB:', e.message))
-    }, [])
+    // Simpan ke database setiap kali categoriesMap berubah
+    const saveToDb = useCallback(async (nextMap) => {
+        try {
+            await api.settings.saveCategories(nextMap)
+            return true
+        } catch (e) {
+            console.warn('[settings] Gagal simpan ke DB:', e.message)
+            onToast?.(`Gagal menyimpan perubahan ke database: ${e.message || 'Periksa sesi login Anda (401/403).'}`, 'error')
+            return false
+        }
+    }, [onToast])
 
     // Derive list from shared context
     const catList = Object.values(categoriesMap)
@@ -714,9 +720,10 @@ function CategoryManager({ onToast }) {
         setIsDirty(true)
     }
 
-    const handleSaveStages = () => {
-        // Simpan ulang ke DB secara eksplisit untuk memastikan semua perubahan tersinkron
-        saveToDb(categoriesMap)
+    const handleSaveStages = async () => {
+        // Simpan ulang ke DB secara eksplisit dan tunggu konfirmasi server sebelum menampilkan sukses
+        const ok = await saveToDb(categoriesMap)
+        if (!ok) return
         setSavedSnapshot(JSON.stringify(currentStages))
         setIsDirty(false)
         onToast?.('Perubahan tahapan berhasil disimpan ke database!', 'success')

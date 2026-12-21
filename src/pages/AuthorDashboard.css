@@ -271,6 +271,7 @@
 }
 
 .input-with-icon input,
+.input-with-icon select,
 .input-with-icon textarea {
   width: 100%;
   padding: 0.8rem 1rem 0.8rem 2.75rem;
@@ -284,6 +285,7 @@
 }
 
 .input-with-icon input:focus,
+.input-with-icon select:focus,
 .input-with-icon textarea:focus {
   outline: none;
   border-color: var(--accent-color);

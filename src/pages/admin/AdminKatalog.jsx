@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import './AdminLayout.css';
-import { ExternalLink, Image as ImageIcon, FileText, Edit, Trash2, Eye, CheckCircle, BookOpen } from 'lucide-react';
+import { ExternalLink, Image as ImageIcon, FileText, Edit, Trash2, Eye, CheckCircle, BookOpen, UserCheck, XCircle } from 'lucide-react';
 import AdminPagination from '../../components/AdminPagination';
 import ImageCropModal from '../../components/ImageCropModal';
 
@@ -43,6 +43,7 @@ import { useDialog } from '../../context/DialogContext';
 const EMPTY_FORM = { 
   judul: '', 
   penulis: '', 
+  linkedAuthorIds: [],
   tahun: new Date().getFullYear(), 
   kategori: 'Anak-anak', 
   nip: '', 
@@ -71,10 +72,29 @@ const Toast = ({ msg, onClose }) => (
   </div>
 );
 
-const ModalBuku = ({ data, onSave, onClose }) => {
-  const [form, setForm] = useState(data || EMPTY_FORM);
+const ModalBuku = ({ data, authorsPool = [], onSave, onClose }) => {
+  const [form, setForm] = useState(() => ({
+    ...EMPTY_FORM,
+    ...(data || {}),
+    linkedAuthorIds: Array.isArray(data?.linkedAuthorIds) ? data.linkedAuthorIds : [],
+  }));
   const isEdit = !!data?.id;
+  const [authorSearch, setAuthorSearch] = useState('');
   const [uploadingCover, setUploadingCover] = useState(false);
+
+  // Saat edit buku lama, ambil linkedAuthorIds terbaru dari detail buku
+  useEffect(() => {
+    if (!data?.id) return;
+    let mounted = true;
+    SipenaAPI.getBookById(data.id)
+      .then((detail) => {
+        if (mounted && Array.isArray(detail?.linkedAuthorIds)) {
+          setForm(p => ({ ...p, linkedAuthorIds: detail.linkedAuthorIds }));
+        }
+      })
+      .catch(() => {});
+    return () => { mounted = false; };
+  }, [data?.id]);
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [cropModal, setCropModal] = useState({
@@ -212,7 +232,81 @@ const ModalBuku = ({ data, onSave, onClose }) => {
             </div>
             <div>
               <label style={labelStyle}>Nama Penulis *</label>
-              <input style={inputStyle} required value={form.penulis} onChange={e => setForm(p => ({ ...p, penulis: e.target.value }))} placeholder="Nama penulis/pengarang" />
+              <input style={inputStyle} required value={form.penulis} onChange={e => setForm(p => ({ ...p, penulis: e.target.value }))} placeholder="Nama penulis/pengarang (boleh banyak penulis dipisahkan koma)" />
+            </div>
+            {/* Tautkan Akun Penulis Terdaftar (Multi-Penulis, Opsional) */}
+            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '0.75rem' }}>
+              <label style={{ ...labelStyle, marginBottom: '0.2rem', color: '#1e3a8a' }}>
+                Tautkan Akun Penulis SiPena (Opsional — Mendukung Multi-Penulis)
+              </label>
+              <div style={{ fontSize: '0.74rem', color: '#64748b', marginBottom: '0.5rem' }}>
+                Buku hanya akan tampil di halaman profil akun penulis yang ditautkan di sini (mencegah salah tempel nama mirip).
+              </div>
+              {Array.isArray(form.linkedAuthorIds) && form.linkedAuthorIds.length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBottom: '0.5rem' }}>
+                  {form.linkedAuthorIds.map((uid) => {
+                    const matched = authorsPool.find(a => a.id === uid);
+                    return (
+                      <span
+                        key={uid}
+                        style={{
+                          display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
+                          background: '#dbeafe', color: '#1e40af', fontSize: '0.76rem', fontWeight: 600,
+                          padding: '0.2rem 0.55rem', borderRadius: '999px'
+                        }}
+                      >
+                        {matched ? matched.name : uid}
+                        <button
+                          type="button"
+                          onClick={() => setForm(p => ({ ...p, linkedAuthorIds: (p.linkedAuthorIds || []).filter(id => id !== uid) }))}
+                          style={{ background: 'none', border: 'none', color: '#1e40af', cursor: 'pointer', fontWeight: 700, padding: 0, lineHeight: 1 }}
+                          title="Lepas tautan akun penulis"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+              <input
+                style={{ ...inputStyle, background: '#ffffff', fontSize: '0.82rem' }}
+                value={authorSearch}
+                onChange={e => setAuthorSearch(e.target.value)}
+                placeholder="Cari nama atau email akun penulis terdaftar..."
+              />
+              {authorSearch.trim().length >= 2 && (
+                <div style={{
+                  marginTop: '0.35rem', maxHeight: '140px', overflowY: 'auto',
+                  background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '6px'
+                }}>
+                  {authorsPool
+                    .filter(a =>
+                      !(form.linkedAuthorIds || []).includes(a.id) &&
+                      ((a.name || '').toLowerCase().includes(authorSearch.toLowerCase()) ||
+                       (a.email || '').toLowerCase().includes(authorSearch.toLowerCase()))
+                    )
+                    .slice(0, 8)
+                    .map(a => (
+                      <button
+                        key={a.id}
+                        type="button"
+                        onClick={() => {
+                          setForm(p => ({ ...p, linkedAuthorIds: [...(p.linkedAuthorIds || []), a.id] }));
+                          setAuthorSearch('');
+                        }}
+                        style={{
+                          width: '100%', textAlign: 'left', padding: '0.45rem 0.65rem',
+                          border: 'none', borderBottom: '1px solid #f1f5f9', background: '#ffffff',
+                          cursor: 'pointer', fontSize: '0.8rem', display: 'flex', justifyContent: 'space-between'
+                        }}
+                      >
+                        <span style={{ fontWeight: 600, color: '#0f172a' }}>{a.name}</span>
+                        <span style={{ color: '#64748b', fontSize: '0.74rem' }}>{a.email}</span>
+                      </button>
+                    ))}
+                </div>
+              )}
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
               <div>
@@ -453,9 +547,49 @@ const AdminKatalog = () => {
     }
   };
 
+  const [activeTab, setActiveTab] = useState('books'); // 'books' | 'claims'
+  const [authorsPool, setAuthorsPool] = useState([]);
+  const [claims, setClaims] = useState([]);
+  const [claimsLoading, setClaimsLoading] = useState(false);
+  const [claimStatusFilter, setClaimStatusFilter] = useState('pending');
+  const [reviewingClaimId, setReviewingClaimId] = useState(null);
+
+  const fetchClaims = async () => {
+    setClaimsLoading(true);
+    try {
+      const data = await SipenaAPI.getAdminBookClaims('all');
+      setClaims(Array.isArray(data) ? data : []);
+    } catch (err) {
+      console.warn('Gagal memuat klaim karya penulis:', err);
+    } finally {
+      setClaimsLoading(false);
+    }
+  };
+
   useEffect(() => {
     fetchBooks();
+    fetchClaims();
+    SipenaAPI.getAuthors().then(data => setAuthorsPool(Array.isArray(data) ? data : [])).catch(() => {});
   }, []);
+
+  const handleReviewClaim = async (claim, status) => {
+    setReviewingClaimId(claim.id);
+    try {
+      await SipenaAPI.reviewBookClaim(claim.id, status);
+      showToast(status === 'approved'
+        ? `Klaim "${claim.bookTitle}" oleh ${claim.authorName} disetujui.`
+        : `Klaim "${claim.bookTitle}" oleh ${claim.authorName} ditolak.`
+      );
+      await fetchClaims();
+    } catch (err) {
+      showToast('Gagal memproses klaim: ' + (err.response?.data?.error || err.message));
+    } finally {
+      setReviewingClaimId(null);
+    }
+  };
+
+  const pendingClaimsCount = claims.filter(c => c.status === 'pending').length;
+  const filteredClaims = claimStatusFilter === 'all' ? claims : claims.filter(c => c.status === claimStatusFilter);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -535,7 +669,8 @@ const AdminKatalog = () => {
       coverUrl: (typeof formData.sampul === 'string' && formData.sampul) ? formData.sampul : null,
       fileUrl: (typeof formData.pdf === 'string' && formData.pdf) ? formData.pdf : null,
       audioUrl: formData.youtube,
-      projectId: formData.projectId || undefined
+      projectId: formData.projectId || undefined,
+      linkedAuthorIds: Array.isArray(formData.linkedAuthorIds) ? formData.linkedAuthorIds : undefined,
     };
 
     try {
@@ -556,13 +691,146 @@ const AdminKatalog = () => {
 
   return (
     <div className="admin-page">
-      <div className="admin-page-header">
-        <h1 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <BookOpen size={24} color="var(--accent-color)" /> Daftar Buku
-        </h1>
-        <p>Kelola koleksi buku cetak, buku digital, dan audiobook.</p>
+      <div className="admin-page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '1rem' }}>
+        <div>
+          <h1 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <BookOpen size={24} color="var(--accent-color)" /> Katalog Buku &amp; Klaim Karya
+          </h1>
+          <p>Kelola koleksi buku cetak/digital serta verifikasi klaim karya penulis agar akurat 100%.</p>
+        </div>
+        <div style={{ display: 'flex', gap: '0.5rem', background: '#f1f5f9', padding: '0.25rem', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+          <button
+            type="button"
+            onClick={() => setActiveTab('books')}
+            style={{
+              padding: '0.45rem 0.9rem', borderRadius: '8px', border: 'none', cursor: 'pointer',
+              fontSize: '0.84rem', fontWeight: 600,
+              background: activeTab === 'books' ? '#ffffff' : 'transparent',
+              color: activeTab === 'books' ? '#1c51a1' : '#64748b',
+              boxShadow: activeTab === 'books' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+            }}
+          >
+            Daftar Buku ({books.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('claims')}
+            style={{
+              padding: '0.45rem 0.9rem', borderRadius: '8px', border: 'none', cursor: 'pointer',
+              fontSize: '0.84rem', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.4rem',
+              background: activeTab === 'claims' ? '#ffffff' : 'transparent',
+              color: activeTab === 'claims' ? '#1c51a1' : '#64748b',
+              boxShadow: activeTab === 'claims' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+            }}
+          >
+            <UserCheck size={15} />
+            <span>Verifikasi Klaim Penulis</span>
+            {pendingClaimsCount > 0 && (
+              <span style={{ background: '#dc2626', color: '#ffffff', fontSize: '0.72rem', fontWeight: 700, padding: '1px 6px', borderRadius: '999px' }}>
+                {pendingClaimsCount}
+              </span>
+            )}
+          </button>
+        </div>
       </div>
 
+      {activeTab === 'claims' ? (
+        <div className="admin-card">
+          <div className="admin-card-header" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
+            <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+              {[
+                { key: 'pending', label: `Menunggu (${pendingClaimsCount})` },
+                { key: 'approved', label: 'Disetujui' },
+                { key: 'rejected', label: 'Ditolak' },
+                { key: 'all', label: 'Semua' },
+              ].map(tab => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setClaimStatusFilter(tab.key)}
+                  className={claimStatusFilter === tab.key ? 'btn btn-primary' : 'btn btn-outline'}
+                  style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <button type="button" className="btn btn-outline" style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }} onClick={fetchClaims}>
+              Muat Ulang
+            </button>
+          </div>
+
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th>Akun Pengaju (Penulis)</th>
+                  <th>Buku yang Diklaim &amp; Nama Tercetak</th>
+                  <th>Status</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {claimsLoading ? (
+                  <tr><td colSpan="4" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-tertiary)' }}>Memuat data klaim...</td></tr>
+                ) : filteredClaims.length === 0 ? (
+                  <tr><td colSpan="4" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-tertiary)' }}>Tidak ada pengajuan klaim karya pada filter ini.</td></tr>
+                ) : filteredClaims.map(c => (
+                  <tr key={c.id}>
+                    <td>
+                      <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{c.authorName}</div>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{c.authorEmail}</div>
+                    </td>
+                    <td>
+                      <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{c.bookTitle}</div>
+                      <div style={{ fontSize: '0.78rem', color: '#1c51a1', marginTop: '0.15rem' }}>
+                        Penulis tercetak di buku: <strong>{c.bookAuthorName || '-'}</strong>{c.bookPublishYear ? ` (${c.bookPublishYear})` : ''}
+                      </div>
+                    </td>
+                    <td>
+                      <span
+                        className={`badge ${c.status === 'approved' ? 'badge-green' : c.status === 'rejected' ? 'badge-red' : 'badge-yellow'}`}
+                        style={{
+                          background: c.status === 'approved' ? '#dcfce7' : c.status === 'rejected' ? '#fee2e2' : '#fef3c7',
+                          color: c.status === 'approved' ? '#166534' : c.status === 'rejected' ? '#991b1b' : '#92400e',
+                        }}
+                      >
+                        {c.status === 'approved' ? 'Disetujui' : c.status === 'rejected' ? 'Ditolak' : 'Menunggu Verifikasi'}
+                      </span>
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                        {c.status !== 'approved' && (
+                          <button
+                            type="button"
+                            disabled={reviewingClaimId === c.id}
+                            onClick={() => handleReviewClaim(c, 'approved')}
+                            className="btn btn-primary"
+                            style={{ padding: '0.35rem 0.7rem', fontSize: '0.78rem', background: '#059669', borderColor: '#059669', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
+                          >
+                            <CheckCircle size={13} /> Setujui
+                          </button>
+                        )}
+                        {c.status !== 'rejected' && (
+                          <button
+                            type="button"
+                            disabled={reviewingClaimId === c.id}
+                            onClick={() => handleReviewClaim(c, 'rejected')}
+                            className="btn btn-outline"
+                            style={{ padding: '0.35rem 0.7rem', fontSize: '0.78rem', color: '#dc2626', borderColor: '#fca5a5', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
+                          >
+                            <XCircle size={13} /> Tolak
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
       <div className="admin-card">
         <div className="admin-card-header">
           <input
@@ -683,8 +951,9 @@ const AdminKatalog = () => {
           itemName="buku"
         />
       </div>
+      )}
 
-      {modal && <ModalBuku data={modal.data} onSave={handleSave} onClose={() => setModal(null)} />}
+      {modal && <ModalBuku data={modal.data} authorsPool={authorsPool} onSave={handleSave} onClose={() => setModal(null)} />}
       {toast && <Toast msg={toast} onClose={() => setToast('')} />}
     </div>
   );

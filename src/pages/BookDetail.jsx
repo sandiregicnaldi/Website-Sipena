@@ -136,13 +136,11 @@ const BookDetail = () => {
           color: CATEGORY_COLORS[b.category] || '#1e3a8a'
         }))
       );
-      if (bookData?.hasRated) {
+      if (bookData?.hasRated && bookData?.userRating > 0) {
         setHasRated(true);
-        setRating(bookData.userRating || Math.round(bookData.ratingAvg || 5));
-      } else if (bookData?.ratingAvg) {
-        setRating(Math.round(bookData.ratingAvg));
-        setHasRated(false);
+        setRating(bookData.userRating);
       } else {
+        // Jika pengguna saat ini belum menilai buku ini, biarkan 5 bintang input kosong (outline)
         setRating(0);
         setHasRated(false);
       }
@@ -381,8 +379,8 @@ const BookDetail = () => {
                 ))}
               </div>
               <span style={{ marginTop: '0.5rem', display: 'block', fontSize: '0.85rem' }}>
-                {book.ratingAvg > 0
-                  ? `★ ${book.ratingAvg.toFixed(1)} / 5 (${book.ratingCount || 0} ulasan)`
+                {(book.ratingCount > 0 && book.ratingAvg > 0)
+                  ? `★ ${Number(book.ratingAvg).toFixed(1)} / 5 (${book.ratingCount} ulasan)`
                   : '(Belum ada ulasan)'}
                 {hasRated && rating > 0 && (
                   <span style={{ display: 'block', color: '#059669', fontSize: '0.78rem', marginTop: '0.25rem', fontWeight: 500 }}>

@@ -76,7 +76,11 @@ export default function UserManagement() {
     const fetchUsers = async () => {
         try {
             const data = await api.admin.getUsers()
-            setUsers(data)
+            // Manajemen Pengguna di Ruang Kerja Redaksi khusus menampilkan Pegawai / Tim Redaksi (bukan Pengunjung / Penulis publik)
+            const staffOnly = (Array.isArray(data) ? data : []).filter(
+                (u) => !['pengunjung', 'penulis', 'calon_penulis'].includes(u.role)
+            )
+            setUsers(staffOnly)
         } catch (e) {
             console.error('Failed to load users:', e)
         }

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { Link } from 'react-router-dom'
 import { useApp } from '../../../context/AppContext'
 import { useDialog } from '../../../context/DialogContext'
 import { api } from '../../../services/api'
@@ -405,321 +406,29 @@ export default function NIPGenerator() {
     return (
         <div className="p-6 space-y-6 max-w-7xl mx-auto">
             {/* Page Header */}
-            <div>
-                <h2 className="text-2xl font-extrabold tracking-tight text-slate-900 mb-1">Generator NIP</h2>
-                <p className="text-sm font-medium text-slate-500">Standarisasi identitas buku — 18 digit Nomor Induk Penerbitan</p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                    <h2 className="text-2xl font-extrabold tracking-tight text-slate-900 mb-1">Riwayat NIP</h2>
+                    <p className="text-sm font-medium text-slate-500">Arsip 18 digit Nomor Induk Penerbitan yang telah digenerate dari proyek terbitan</p>
+                </div>
+                <Link
+                    to="/admin/manajemen/proyek"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-white bg-[#1c51a1] hover:bg-[#163d7a] transition-colors self-start sm:self-auto"
+                    style={{ textDecoration: 'none' }}
+                >
+                    <span className="material-symbols-outlined text-[16px]">folder_open</span>
+                    Buka Daftar Proyek
+                </Link>
             </div>
 
-            {/* Two Column: Form + Result */}
-            <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-                {/* === Input Form === */}
-                <div className="lg:col-span-3 bg-white rounded-xl p-7 border border-slate-200/60" style={{ boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
-                    <div className="flex items-center gap-2.5 mb-7">
-                        <div className="w-1 h-6 bg-[#1c51a1] rounded-full" />
-                        <h3 className="text-base font-bold text-slate-900 tracking-tight">Formulir Data Buku</h3>
-                    </div>
-
-                    <form onSubmit={handleGenerate} className="space-y-5">
-                        {/* Judul Buku */}
-                        <div className="space-y-1.5">
-                            <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block">Judul Buku <span className="text-rose-500">*</span></label>
-                            <input
-                                type="text"
-                                value={title}
-                                onChange={e => setTitle(e.target.value)}
-                                placeholder="Masukkan judul buku..."
-                                required
-                                className="w-full bg-white border border-slate-200/60 rounded-lg px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c51a1]/20 focus:border-[#1c51a1] transition-all placeholder:text-slate-400"
-                            />
-                        </div>
-
-                        {/* DDC Searchable Dropdown */}
-                        <div className="space-y-1.5">
-                            <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block">Kode DDC (3 digit) <span className="text-rose-500">*</span></label>
-                            <div className="relative" ref={ddcRef}>
-                                <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">search</span>
-                                <input
-                                    type="text"
-                                    value={ddcSearch || (selectedDDC ? `${selectedDDC.code} — ${selectedDDC.label}` : '')}
-                                    onChange={e => { setDdcSearch(e.target.value); setShowDdcDropdown(true); setDdcCode('') }}
-                                    onFocus={() => setShowDdcDropdown(true)}
-                                    placeholder="Cari kode DDC... (cth: 370 atau Pendidikan)"
-                                    className="w-full bg-white border border-slate-200/60 rounded-lg pl-10 pr-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c51a1]/20 focus:border-[#1c51a1] transition-all placeholder:text-slate-400"
-                                />
-                                {showDdcDropdown && (
-                                    <div className="absolute z-50 w-full mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-52 overflow-y-auto">
-                                        {filteredDDC.length === 0 ? (
-                                            <div className="px-4 py-3 text-sm text-slate-400">Tidak ditemukan</div>
-                                        ) : filteredDDC.map(d => (
-                                            <div
-                                                key={d.code}
-                                                onClick={() => { setDdcCode(d.code); setDdcSearch(''); setShowDdcDropdown(false) }}
-                                                className={`px-4 py-2.5 text-sm cursor-pointer hover:bg-[#eef4fc] hover:text-[#163d7a] transition-colors flex gap-2 ${d.code === ddcCode ? 'bg-[#eef4fc] text-[#163d7a] font-semibold' : 'text-slate-700'}`}
-                                            >
-                                                <span className="font-mono font-bold text-[#1c51a1] w-9 flex-shrink-0">{d.code}</span>
-                                                <span>{d.label}</span>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                            {selectedDDC && (
-                                <p className="text-xs text-[#1c51a1] font-medium flex items-center gap-1">
-                                    <span className="material-symbols-outlined text-[14px]">check_circle</span>
-                                    {selectedDDC.code} — {selectedDDC.label}
-                                </p>
-                            )}
-                        </div>
-
-                        {/* Tanggal Terbit */}
-                        <div className="space-y-1.5">
-                            <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block">Tanggal Terbit <span className="text-rose-500">*</span></label>
-                            <input
-                                type="date"
-                                value={selectedDate}
-                                onChange={e => setSelectedDate(e.target.value)}
-                                required
-                                className="w-full bg-white border border-slate-200/60 rounded-lg px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c51a1]/20 focus:border-[#1c51a1] transition-all"
-                            />
-                        </div>
-
-                        {/* Sumber + Format */}
-                        <div className="grid grid-cols-2 gap-5">
-                            <div className="space-y-1.5">
-                                <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block">Sumber Kegiatan <span className="text-rose-500">*</span></label>
-                                <select
-                                    value={sumber}
-                                    onChange={e => setSumber(e.target.value)}
-                                    required
-                                    className="w-full bg-white border border-slate-200/60 rounded-lg px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c51a1]/20 focus:border-[#1c51a1] transition-all"
-                                >
-                                    <option value="">Pilih...</option>
-                                    <option value="0">Umum (0)</option>
-                                    <option value="1">Inkubator (1)</option>
-                                    <option value="2">DAK (2)</option>
-                                </select>
-                            </div>
-                            <div className="space-y-1.5">
-                                <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block">Format Buku <span className="text-rose-500">*</span></label>
-                                <select
-                                    value={format}
-                                    onChange={e => setFormat(e.target.value)}
-                                    required
-                                    className="w-full bg-white border border-slate-200/60 rounded-lg px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c51a1]/20 focus:border-[#1c51a1] transition-all"
-                                >
-                                    <option value="">Pilih...</option>
-                                    <option value="1">Cetak (1)</option>
-                                    <option value="2">Digital (2)</option>
-                                    <option value="3">Keduanya (3)</option>
-                                </select>
-                            </div>
-                        </div>
-
-                        {/* Kode Wilayah: Provinsi + Kabupaten */}
-                        <div className="space-y-3">
-                            <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block">
-                                Kode Wilayah (4 digit) <span className="text-rose-500">*</span>
-                            </label>
-                            <div className="grid grid-cols-2 gap-4">
-
-                                {/* Asal Provinsi — searchable */}
-                                <div className="space-y-1.5">
-                                    <label className="text-[11px] font-semibold text-slate-400 block">Asal Provinsi</label>
-                                    <div className="relative" ref={provinsiRef}>
-                                        <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">search</span>
-                                        <input
-                                            type="text"
-                                            value={provinsiSearch || (selectedProvinsi ? `${selectedProvinsi.code} — ${selectedProvinsi.label}` : '')}
-                                            onChange={e => { setProvinsiSearch(e.target.value); setShowProvinsiDropdown(true); setProvinsi(''); setKabupaten(''); setKabupatenSearch('') }}
-                                            onFocus={() => setShowProvinsiDropdown(true)}
-                                            placeholder="Cari kode / nama provinsi..."
-                                            className="w-full bg-white border border-slate-200/60 rounded-lg pl-10 pr-3 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c51a1]/20 focus:border-[#1c51a1] transition-all placeholder:text-slate-400"
-                                        />
-                                        {showProvinsiDropdown && (
-                                            <div className="absolute z-50 w-full mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
-                                                {filteredProvinsi.length === 0 ? (
-                                                    <div className="px-4 py-3 text-sm text-slate-400">Tidak ditemukan</div>
-                                                ) : filteredProvinsi.map(p => (
-                                                    <div
-                                                        key={p.code}
-                                                        onClick={() => { setProvinsi(p.code); setProvinsiSearch(''); setShowProvinsiDropdown(false); setKabupaten(''); setKabupatenSearch('') }}
-                                                        className={`px-4 py-2.5 text-sm cursor-pointer hover:bg-[#eef4fc] hover:text-[#163d7a] transition-colors flex gap-2 ${p.code === provinsi ? 'bg-[#eef4fc] text-[#163d7a] font-semibold' : 'text-slate-700'}`}
-                                                    >
-                                                        <span className="font-mono font-bold text-[#1c51a1] w-7 flex-shrink-0">{p.code}</span>
-                                                        <span>{p.label}</span>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        )}
-                                    </div>
-                                    {selectedProvinsi && (
-                                        <p className="text-xs text-[#1c51a1] font-medium flex items-center gap-1">
-                                            <span className="material-symbols-outlined text-[14px]">check_circle</span>
-                                            {selectedProvinsi.code} — {selectedProvinsi.label}
-                                        </p>
-                                    )}
-                                </div>
-
-                                {/* Asal Kota/Kabupaten — searchable, dependent */}
-                                <div className="space-y-1.5">
-                                    <label className="text-[11px] font-semibold text-slate-400 block">Asal Kota/Kabupaten</label>
-                                    <div className="relative" ref={kabupatenRef}>
-                                        <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-[18px]">search</span>
-                                        <input
-                                            type="text"
-                                            value={kabupatenSearch || (selectedKabupaten ? `${selectedKabupaten.code} — ${selectedKabupaten.label}` : '')}
-                                            onChange={e => { setKabupatenSearch(e.target.value); setShowKabupatenDropdown(true); setKabupaten('') }}
-                                            onFocus={() => { if (provinsi) setShowKabupatenDropdown(true) }}
-                                            disabled={!provinsi}
-                                            placeholder={provinsi ? 'Cari kode / nama kab...' : '— Pilih provinsi dulu —'}
-                                            className="w-full bg-white border border-slate-200/60 rounded-lg pl-10 pr-3 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#1c51a1]/20 focus:border-[#1c51a1] transition-all placeholder:text-slate-400 disabled:opacity-50"
-                                        />
-                                        {showKabupatenDropdown && provinsi && (
-                                            <div className="absolute z-50 w-full mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
-                                                {filteredKabupaten.length === 0 ? (
-                                                    <div className="px-4 py-3 text-sm text-slate-400">Tidak ditemukan</div>
-                                                ) : filteredKabupaten.map(k => (
-                                                    <div
-                                                        key={k.code}
-                                                        onClick={() => { setKabupaten(k.code); setKabupatenSearch(''); setShowKabupatenDropdown(false) }}
-                                                        className={`px-4 py-2.5 text-sm cursor-pointer hover:bg-[#eef4fc] hover:text-[#163d7a] transition-colors flex gap-2 ${k.code === kabupaten ? 'bg-[#eef4fc] text-[#163d7a] font-semibold' : 'text-slate-700'}`}
-                                                    >
-                                                        <span className="font-mono font-bold text-[#1c51a1] w-7 flex-shrink-0">{k.code}</span>
-                                                        <span>{k.label}</span>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        )}
-                                    </div>
-                                    {selectedKabupaten && (
-                                        <p className="text-xs text-[#1c51a1] font-medium flex items-center gap-1">
-                                            <span className="material-symbols-outlined text-[14px]">check_circle</span>
-                                            {selectedKabupaten.code} — {selectedKabupaten.label}
-                                        </p>
-                                    )}
-                                </div>
-
-                            </div>
-                            {provinsi && kabupaten && (
-                                <p className="text-xs text-emerald-600 font-bold flex items-center gap-1">
-                                    <span className="material-symbols-outlined text-[14px]">location_on</span>
-                                    Kode wilayah: <span className="font-mono">{provinsi}{kabupaten}</span>
-                                </p>
-                            )}
-                        </div>
-
-                        {/* Submit */}
-                        <div className="pt-2">
-                            <button
-                                type="submit"
-                                disabled={isGenerating}
-                                className="w-full py-3.5 rounded-lg text-white font-bold text-sm flex items-center justify-center gap-2.5 shadow-lg shadow-[#1c51a1]/20 hover:shadow-[#1c51a1]/30 active:scale-[0.98] transition-all disabled:opacity-60"
-                                style={{ background: 'linear-gradient(135deg, #1c51a1 0%, #2563c0 100%)' }}
-                            >
-                                <span className={`material-symbols-outlined text-[20px] ${isGenerating ? 'animate-spin' : ''}`}>
-                                    {isGenerating ? 'progress_activity' : 'sync'}
-                                </span>
-                                {isGenerating ? 'Memproses...' : 'Generate NIP'}
-                            </button>
-                        </div>
-                    </form>
-                </div>
-
-                {/* === Result Card === */}
-                <div className="lg:col-span-2 bg-white rounded-xl p-7 border border-slate-200/60 flex flex-col" style={{ boxShadow: '0 1px 3px rgba(0,0,0,0.06)' }}>
-                    <div className="flex items-center gap-2.5 mb-6">
-                        <div className="w-1 h-6 bg-emerald-500 rounded-full" />
-                        <h3 className="text-base font-bold text-slate-900 tracking-tight">Hasil Generasi</h3>
-                    </div>
-
-                    {generatedNip ? (
-                        <div className="flex-1 flex flex-col">
-                            {/* Title */}
-                            <p className="text-xs font-semibold text-slate-500 truncate mb-1">{generatedNip.title}</p>
-
-                            {/* Visual NIP */}
-                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em] mb-3">Nomor Induk Penerbitan</p>
-                            <div className="bg-[#eef4fc] border border-dashed border-[#b8d0ef] px-5 py-6 rounded-xl text-center">
-                                <span className="font-mono text-2xl font-bold text-[#1c51a1] tracking-widest">
-                                    {generatedNip.visual}
-                                </span>
-                            </div>
-
-                            {/* Barcode */}
-                            <div className="mt-4 bg-white border border-slate-200 rounded-xl p-4 flex flex-col items-center">
-                                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">Barcode (Machine Readable)</p>
-                                {/* DDC Label above barcode - mepet */}
-                                <p className="text-xs font-bold text-slate-800 text-center mb-0.5">
-                                    {generatedNip.ddcCode}{generatedNip.ddcLabel ? ` — ${generatedNip.ddcLabel}` : ''}
-                                </p>
-                                {/* Barcode SVG */}
-                                <svg ref={barcodeRef} className="w-full max-h-16" />
-                                {/* Visual NIP below barcode */}
-                                <p className="font-mono text-xs font-extrabold text-slate-900 tracking-widest text-center mt-1 w-full" style={{ textAlignLast: 'justify', textAlign: 'justify' }}>
-                                    {generatedNip.visual}
-                                </p>
-                            </div>
-
-                            {/* Copy / Download buttons */}
-                            <div className="flex gap-2 mt-4">
-                                <button
-                                    onClick={() => copyToClipboard(generatedNip.visual)}
-                                    className="flex-1 flex items-center justify-center gap-1.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition-colors"
-                                >
-                                    <span className="material-symbols-outlined text-[16px]">content_copy</span>
-                                    Salin Visual
-                                </button>
-                                <button
-                                    onClick={handleDownloadBarcode}
-                                    className="flex-1 flex items-center justify-center gap-1.5 py-2.5 bg-[#eef4fc] hover:bg-[#dce8f8] text-[#163d7a] rounded-lg text-xs font-semibold transition-colors"
-                                >
-                                    <span className="material-symbols-outlined text-[16px]">download</span>
-                                    Unduh PNG
-                                </button>
-                            </div>
-
-                            {/* Breakdown */}
-                            <div className="mt-6 pt-5 border-t border-slate-100">
-                                <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-4">Struktur NIP</h4>
-                                <div className="space-y-3">
-                                    {nipParts.map((part, i) => (
-                                        <div key={i} className="flex justify-between items-center">
-                                            <span className="font-mono text-xs bg-[#eef4fc] text-[#1c51a1] px-2 py-1 rounded font-bold">{part.code}</span>
-                                            <span className="text-xs text-slate-600">{part.desc}</span>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        </div>
-                    ) : (
-                        <div className="flex-1 flex flex-col justify-center items-center text-center">
-                            <div className="w-16 h-16 bg-[#eef4fc] rounded-2xl flex items-center justify-center mb-4">
-                                <span className="material-symbols-outlined text-3xl text-[#6a9dd4]">pin</span>
-                            </div>
-                            <p className="text-sm font-semibold text-slate-500">Belum ada NIP</p>
-                            <p className="text-xs text-slate-400 mt-1 max-w-[200px]">Isi data di sebelah kiri lalu klik Generate NIP</p>
-
-                            {/* Placeholder breakdown */}
-                            <div className="mt-8 w-full pt-6 border-t border-slate-100">
-                                <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-4 text-left">Struktur NIP</h4>
-                                <div className="space-y-3">
-                                    {[
-                                        ['---', 'Kode DDC (3 digit)'],
-                                        ['------', 'Tahun & Bulan Terbit (YYYYMM)'],
-                                        ['-', 'Sumber Kegiatan (0/1/2)'],
-                                        ['-', 'Format Buku (1 digit)'],
-                                        ['----', 'Kode Wilayah (Prov+Kab)'],
-                                        ['---', 'Nomor Urut (3 digit)'],
-                                    ].map(([code, desc], i) => (
-                                        <div key={i} className="flex justify-between items-center">
-                                            <span className="font-mono text-xs bg-slate-100 text-slate-400 px-2 py-1 rounded">{code}</span>
-                                            <span className="text-xs text-slate-400">{desc}</span>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        </div>
-                    )}
+            {/* Info Banner: Generate NIP dipusatkan di Detail Proyek */}
+            <div className="bg-blue-50/80 border border-blue-200 rounded-xl px-5 py-4 flex items-start gap-3">
+                <span className="material-symbols-outlined text-[#1c51a1] text-[20px] mt-0.5 shrink-0">info</span>
+                <div className="text-xs text-slate-700 leading-relaxed">
+                    <strong className="text-[#1e3a8a]">Pembuatan NIP kini terpusat di Detail Proyek.</strong>{' '}
+                    Untuk menerbitkan nomor NIP baru, buka proyek terbitan terkait lalu pilih tahap{' '}
+                    <strong className="text-slate-900">Penginputan Nomor Induk Penerbitan</strong> dan klik{' '}
+                    <strong className="text-[#1c51a1]">Buka Generator NIP</strong>. Judul buku dan kode wilayah penulis akan terisi otomatis serta mencegah duplikasi NIP dalam satu judul buku.
                 </div>
             </div>
 
@@ -804,7 +513,7 @@ export default function NIPGenerator() {
                                         key={idx}
                                         onClick={() => handleSelectFromHistory(nip)}
                                         className="hover:bg-[#eef4fc]/60 transition-colors cursor-pointer group"
-                                        title="Klik untuk tampilkan kembali di panel hasil"
+                                        title="Klik untuk melihat & mengunduh barcode PNG"
                                     >
                                         <td className="px-7 py-4">
                                             <span className="font-semibold text-slate-900 text-sm line-clamp-1 group-hover:text-[#163d7a] transition-colors">{nip.title || '—'}</span>
@@ -825,16 +534,16 @@ export default function NIPGenerator() {
                                         <td className="px-6 py-4 text-center" onClick={e => e.stopPropagation()}>
                                             <div className="flex items-center justify-center gap-1">
                                                 <button
-                                                    onClick={() => handleEditFromHistory(nip)}
-                                                    className="p-1.5 text-slate-400 hover:text-amber-600 transition-colors rounded-lg hover:bg-amber-50"
-                                                    title="Edit & generate ulang"
+                                                    onClick={() => handleSelectFromHistory(nip)}
+                                                    className="p-1.5 text-slate-400 hover:text-[#1c51a1] transition-colors rounded-lg hover:bg-[#eef4fc]"
+                                                    title="Lihat & unduh barcode PNG"
                                                 >
-                                                    <span className="material-symbols-outlined text-[18px]">edit</span>
+                                                    <span className="material-symbols-outlined text-[18px]">qr_code_2</span>
                                                 </button>
                                                 <button
-                                                    onClick={() => copyToClipboard(nip.barcode)}
+                                                    onClick={() => copyToClipboard(nip.visualFormat || nip.visual || nip.barcode)}
                                                     className="p-1.5 text-slate-400 hover:text-[#1c51a1] transition-colors rounded-lg hover:bg-[#eef4fc]"
-                                                    title="Salin barcode"
+                                                    title="Salin nomor NIP"
                                                 >
                                                     <span className="material-symbols-outlined text-[18px]">content_copy</span>
                                                 </button>
@@ -867,6 +576,64 @@ export default function NIPGenerator() {
                     </div>
                 )}
             </div>
+
+            {/* Modal Pratinjau & Unduh Barcode saat baris Riwayat NIP diklik */}
+            {generatedNip && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center p-4"
+                    style={{ background: 'rgba(15, 23, 42, 0.5)' }}
+                    onClick={() => setGeneratedNip(null)}
+                >
+                    <div
+                        className="bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 max-w-md w-full space-y-4"
+                        onClick={e => e.stopPropagation()}
+                    >
+                        <div className="flex items-start justify-between gap-3">
+                            <div>
+                                <div className="text-[11px] font-bold text-[#1c51a1] uppercase tracking-wider">Pratinjau Barcode NIP</div>
+                                <h4 className="text-base font-bold text-slate-900 mt-0.5">{generatedNip.title || '—'}</h4>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setGeneratedNip(null)}
+                                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                                title="Tutup"
+                            >
+                                <span className="material-symbols-outlined text-[20px]">close</span>
+                            </button>
+                        </div>
+
+                        <div className="bg-white rounded-xl p-4 border border-slate-200 flex flex-col items-center text-center">
+                            <div className="text-xs font-bold text-slate-900 mb-1.5">
+                                {generatedNip.ddcCode}{generatedNip.ddcLabel ? ` — ${generatedNip.ddcLabel}` : ''}
+                            </div>
+                            <svg ref={barcodeRef} className="max-w-full" />
+                            <div className="font-mono text-xs font-bold text-slate-800 tracking-widest mt-1.5">
+                                {generatedNip.visual}
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5 pt-1">
+                            <button
+                                type="button"
+                                onClick={() => copyToClipboard(generatedNip.visual)}
+                                className="py-2.5 px-3 rounded-lg bg-[#eef4fc] text-[#1c51a1] hover:bg-[#dce8f8] font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                            >
+                                <span className="material-symbols-outlined text-[16px]">content_copy</span>
+                                Salin NIP
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleDownloadBarcode}
+                                className="py-2.5 px-3 rounded-lg bg-[#1c51a1] text-white hover:bg-[#163d7a] font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                            >
+                                <span className="material-symbols-outlined text-[16px]">download</span>
+                                Unduh Barcode PNG
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* Copy toast */}
             {copied && (

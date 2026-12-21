@@ -143,7 +143,7 @@ export const api = {
             return data;
         },
 
-        forgotPassword: (email) => fetchAPI('/auth/forget-password', {
+        forgotPassword: (email) => fetchAPI('/auth/request-password-reset', {
             method: 'POST',
             body: JSON.stringify({ email, redirectTo: `${window.location.origin}/reset-password` })
         }),
@@ -174,6 +174,7 @@ export const api = {
             method: 'POST',
             body: JSON.stringify({ title })
         }),
+        getAuthorRegion: (id) => fetchAPI(`/projects/${id}/author-region`),
     },
 
     // Stages

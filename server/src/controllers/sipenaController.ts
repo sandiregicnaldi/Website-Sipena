@@ -1,8 +1,9 @@
+import crypto from "crypto";
 import { Request, Response } from "express";
 import fs from "fs";
 import path from "path";
 import { db } from "../db";
-import { appSettings, books, manuscripts, events, eventParticipants, bookRatings, bookDownloads, bookReads, users, notifications, sessions, projects, stages } from "../db/schema";
+import { appSettings, books, bookAuthors, manuscripts, events, eventParticipants, bookRatings, bookDownloads, bookReads, users, notifications, sessions, projects, stages } from "../db/schema";
 import { eq, and, sql, desc, ilike, or, count, inArray } from "drizzle-orm";
 import { writeAuditLog } from "../services/logService";
 import { ProjectService } from "../services/projectService";
@@ -545,8 +546,30 @@ export const SipenaBooksController = {
                 }
             }
 
+            const linkedRows = await db
+                .select({
+                    id: users.id,
+                    name: users.name,
+                    email: users.email,
+                    image: users.image,
+                })
+                .from(bookAuthors)
+                .innerJoin(users, eq(bookAuthors.userId, users.id))
+                .where(and(eq(bookAuthors.bookId, targetId), eq(bookAuthors.status, "approved")));
+
+            const linkedAuthors = [...linkedRows];
+            if (book.authorId && !linkedAuthors.some(a => a.id === book.authorId)) {
+                const primaryAuthor = await db.query.users.findFirst({
+                    where: eq(users.id, book.authorId),
+                    columns: { id: true, name: true, email: true, image: true },
+                });
+                if (primaryAuthor) linkedAuthors.unshift(primaryAuthor);
+            }
+
             res.json({
                 ...book,
+                linkedAuthors,
+                linkedAuthorIds: linkedAuthors.map(a => a.id),
                 userRating,
                 hasRated,
                 hasDownloaded,
@@ -868,12 +891,36 @@ export const SipenaBooksController = {
                 });
             }
 
-            const bookData = { ...req.body };
+            const { linkedAuthorIds, ...bookData } = { ...req.body };
             if (linkedManuscript?.authorId && !bookData.authorId) {
                 bookData.authorId = linkedManuscript.authorId;
             }
 
             const [newBook] = await db.insert(books).values(bookData).returning();
+
+            // Simpan relasi book_authors (many-to-many) secara pasti
+            try {
+                const targetIds = new Set<string>();
+                if (Array.isArray(linkedAuthorIds)) {
+                    linkedAuthorIds.filter((uid: any) => typeof uid === 'string' && uid.trim()).forEach((uid: string) => targetIds.add(uid.trim()));
+                }
+                if (newBook?.authorId) targetIds.add(newBook.authorId);
+
+                for (const uid of targetIds) {
+                    await db.execute(sql`
+                        INSERT INTO book_authors (book_id, user_id, status, claimed_by, updated_at)
+                        VALUES (${newBook.id}, ${uid}, 'approved', 'admin', NOW())
+                        ON CONFLICT (book_id, user_id)
+                        DO UPDATE SET status = 'approved', claimed_by = 'admin', updated_at = NOW()
+                    `);
+                    await db.execute(sql`
+                        UPDATE "user" SET role = 'penulis', updated_at = NOW()
+                        WHERE id = ${uid} AND role IN ('pengunjung', 'user', 'calon_penulis')
+                    `);
+                }
+            } catch (linkErr) {
+                console.warn("[SipenaBooksController.create] book_authors link warning:", linkErr);
+            }
 
             // Jika ada naskah terkait: ubah status naskah menjadi 'published' dan upgrade akun pengaju menjadi 'penulis'
             if (linkedManuscript) {
@@ -929,7 +976,41 @@ export const SipenaBooksController = {
     update: async (req: Request, res: Response) => {
         try {
             const id = req.params.id as string;
-            const [updated] = await db.update(books).set({...req.body, updatedAt: new Date()}).where(eq(books.id, id)).returning();
+            const { linkedAuthorIds, ...updateFields } = { ...req.body };
+            const [updated] = await db.update(books).set({ ...updateFields, updatedAt: new Date() }).where(eq(books.id, id)).returning();
+
+            // Sinkronisasi relasi book_authors jika Admin mengirimkan linkedAuthorIds
+            if (updated && Array.isArray(linkedAuthorIds)) {
+                try {
+                    const cleanIds = Array.from(new Set(
+                        linkedAuthorIds.filter((uid: any) => typeof uid === 'string' && uid.trim()).map((uid: string) => uid.trim())
+                    ));
+                    // Hapus tautan approved yang sudah dilepas oleh Admin
+                    if (cleanIds.length === 0) {
+                        await db.delete(bookAuthors).where(and(eq(bookAuthors.bookId, id), eq(bookAuthors.status, 'approved')));
+                        await db.update(books).set({ authorId: null, updatedAt: new Date() }).where(eq(books.id, id));
+                    } else {
+                        await db.execute(sql`
+                            DELETE FROM book_authors
+                            WHERE book_id = ${id} AND status = 'approved' AND user_id NOT IN (${sql.join(cleanIds.map(uid => sql`${uid}`), sql`, `)})
+                        `);
+                        for (const uid of cleanIds) {
+                            await db.execute(sql`
+                                INSERT INTO book_authors (book_id, user_id, status, claimed_by, updated_at)
+                                VALUES (${id}, ${uid}, 'approved', 'admin', NOW())
+                                ON CONFLICT (book_id, user_id)
+                                DO UPDATE SET status = 'approved', claimed_by = 'admin', updated_at = NOW()
+                            `);
+                            await db.execute(sql`
+                                UPDATE "user" SET role = 'penulis', updated_at = NOW()
+                                WHERE id = ${uid} AND role IN ('pengunjung', 'user', 'calon_penulis')
+                            `);
+                        }
+                    }
+                } catch (linkErr) {
+                    console.warn("[SipenaBooksController.update] book_authors sync warning:", linkErr);
+                }
+            }
 
             const projectId = updated?.projectId || req.body.projectId;
             const title = updated?.title || req.body.title;
@@ -1144,6 +1225,57 @@ export function isEventClaimActive(event: any): { isOpen: boolean; reason: 'manu
     return { isOpen: false, reason: 'auto_not_yet' };
 }
 
+const TOKEN_ROTATION_MS = 15 * 60 * 1000; // 15 menit
+const TOKEN_GRACE_MS = 2 * 60 * 1000;     // 2 menit toleransi ketik setelah rotasi
+const TOKEN_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function computeDynamicEventToken(eventId: string, seed: string, slot: number): string {
+    const secret = process.env.BETTER_AUTH_SECRET || process.env.SESSION_SECRET || "sipena-perpusnas-press-cert-secret";
+    const hmac = crypto
+        .createHmac("sha256", secret)
+        .update(`${eventId}:${seed}:${slot}`)
+        .digest();
+
+    let code = "";
+    for (let i = 0; i < 4; i++) {
+        code += TOKEN_ALPHABET[hmac[i] % TOKEN_ALPHABET.length];
+    }
+    const year = new Date(slot * TOKEN_ROTATION_MS).getFullYear();
+    return `SIPENA-${code}-${year}`;
+}
+
+function getEventTokenInfo(event: any, nowMs: number = Date.now()) {
+    const autoRotate = event?.tokenAutoRotate !== false;
+    if (!autoRotate) {
+        const staticToken = event?.certificateToken ? String(event.certificateToken).trim().toUpperCase() : null;
+        return {
+            autoRotate: false,
+            activeToken: staticToken,
+            prevToken: null,
+            inGraceWindow: false,
+            expiresAt: null as number | null,
+            rotationIntervalMs: TOKEN_ROTATION_MS,
+            gracePeriodMs: TOKEN_GRACE_MS,
+        };
+    }
+
+    const slot = Math.floor(nowMs / TOKEN_ROTATION_MS);
+    const expiresAt = (slot + 1) * TOKEN_ROTATION_MS;
+    const elapsedInSlot = nowMs - (slot * TOKEN_ROTATION_MS);
+    const inGraceWindow = elapsedInSlot <= TOKEN_GRACE_MS;
+    const seed = (event?.certificateToken || event?.id || "SIPENA-DEFAULT").toString().trim().toUpperCase();
+
+    return {
+        autoRotate: true,
+        activeToken: computeDynamicEventToken(String(event?.id || ""), seed, slot),
+        prevToken: computeDynamicEventToken(String(event?.id || ""), seed, slot - 1),
+        inGraceWindow,
+        expiresAt,
+        rotationIntervalMs: TOKEN_ROTATION_MS,
+        gracePeriodMs: TOKEN_GRACE_MS,
+    };
+}
+
 function sanitizeEventPayload(body: any) {
     const payload: Record<string, any> = {};
     if (body.title !== undefined) payload.title = body.title;
@@ -1157,6 +1289,7 @@ function sanitizeEventPayload(body: any) {
     if (body.speakers !== undefined) payload.speakers = Array.isArray(body.speakers) ? body.speakers : [body.speakers].filter(Boolean);
     if (body.maxParticipants !== undefined) payload.maxParticipants = Number(body.maxParticipants) || 0;
     if (body.certificateToken !== undefined) payload.certificateToken = body.certificateToken ? String(body.certificateToken).trim().toUpperCase() : null;
+    if (body.tokenAutoRotate !== undefined) payload.tokenAutoRotate = Boolean(body.tokenAutoRotate);
     if (body.certificateTemplateUrl !== undefined) payload.certificateTemplateUrl = body.certificateTemplateUrl;
     if (body.certNamePosY !== undefined) payload.certNamePosY = Number(body.certNamePosY) || 96;
     if (body.certFontSize !== undefined) payload.certFontSize = Number(body.certFontSize) || 24;
@@ -1190,6 +1323,7 @@ export const SipenaEventsController = {
 
             const mapped = allEvents.map(e => {
                 const claimStatus = isEventClaimActive(e);
+                const tokenInfo = getEventTokenInfo(e);
                 return {
                     ...e,
                     participantCount: countMap.get(e.id) || 0,
@@ -1197,7 +1331,10 @@ export const SipenaEventsController = {
                     claimReason: claimStatus.reason,
                     // Token hanya diserahkan jika user memiliki role admin/staff untuk manajemen
                     certificateToken: isStaff ? e.certificateToken : undefined,
-                    hasCertificateToken: Boolean(e.certificateToken && e.certificateToken.trim()),
+                    activeCertificateToken: isStaff ? tokenInfo.activeToken : undefined,
+                    tokenAutoRotate: tokenInfo.autoRotate,
+                    tokenExpiresAt: isStaff ? tokenInfo.expiresAt : undefined,
+                    hasCertificateToken: Boolean(tokenInfo.activeToken),
                 };
             });
 
@@ -1237,11 +1374,15 @@ export const SipenaEventsController = {
 
             const isStaff = req.user && ['admin', 'personil', 'pegawai'].includes(req.user.role || '');
             const claimStatus = isEventClaimActive(event);
+            const tokenInfo = getEventTokenInfo(event);
 
             res.json({
                 ...event,
                 certificateToken: isStaff ? event.certificateToken : undefined,
-                hasCertificateToken: Boolean(event.certificateToken && event.certificateToken.trim()),
+                activeCertificateToken: isStaff ? tokenInfo.activeToken : undefined,
+                tokenAutoRotate: tokenInfo.autoRotate,
+                tokenExpiresAt: isStaff ? tokenInfo.expiresAt : undefined,
+                hasCertificateToken: Boolean(tokenInfo.activeToken),
                 participantCount,
                 isClaimActive: claimStatus.isOpen,
                 claimReason: claimStatus.reason,
@@ -1317,7 +1458,8 @@ export const SipenaEventsController = {
                 return res.status(404).json({ error: "Kegiatan tidak ditemukan." });
             }
 
-            if (!event.certificateToken || !event.certificateToken.trim()) {
+            const tokenInfo = getEventTokenInfo(event);
+            if (!tokenInfo.activeToken) {
                 return res.status(400).json({ error: "Kegiatan ini belum menerbitkan sertifikat token." });
             }
 
@@ -1330,10 +1472,15 @@ export const SipenaEventsController = {
             }
 
             const cleanUserToken = String(token).trim().toUpperCase();
-            const cleanEventToken = event.certificateToken.trim().toUpperCase();
+            const isValidCurrent = cleanUserToken === tokenInfo.activeToken;
+            const isValidGrace = Boolean(tokenInfo.autoRotate && tokenInfo.inGraceWindow && tokenInfo.prevToken && cleanUserToken === tokenInfo.prevToken);
 
-            if (cleanUserToken !== cleanEventToken) {
-                return res.status(400).json({ error: "Kode token sertifikat salah atau tidak sesuai. Periksa kembali token yang dibagikan panitia di Zoom." });
+            if (!isValidCurrent && !isValidGrace) {
+                return res.status(400).json({
+                    error: tokenInfo.autoRotate
+                        ? "Kode token sertifikat salah atau sudah kedaluwarsa (token berganti otomatis setiap 15 menit). Periksa kembali token terbaru yang dibagikan panitia di Zoom."
+                        : "Kode token sertifikat salah atau tidak sesuai. Periksa kembali token yang dibagikan panitia di Zoom."
+                });
             }
 
             // Cek apakah user sudah pernah klaim
@@ -1533,49 +1680,26 @@ export const SipenaAuthorsController = {
             const limitClause = limitParam && !isNaN(limitParam) && limitParam > 0 ? sql`LIMIT ${limitParam}` : sql``;
 
             const result: any = await db.execute(sql`
-                WITH author_books AS (
-                  SELECT 
-                    u.id,
-                    u.name,
-                    u.email,
-                    u.role,
-                    u.bio,
-                    u.profesi,
-                    u.domisili,
-                    u.website,
-                    u.image,
-                    u.karya_eksternal,
-                    COUNT(DISTINCT b.id)::int AS total_books
-                  FROM "user" u
-                  LEFT JOIN books b 
-                    ON (b.author_id = u.id OR (
-                      b.author_id IS NULL 
-                      AND (
-                        b.author_name = u.name 
-                        OR b.author_name ~* concat('(^|[,;|/&\\n]|\\bdan\\b)[^,;|/&\\n]*\\y', trim(u.name), '\\y[^,;|/&\\n]*([,;|/&\\n]|\\bdan\\b|$)')
-                      )
-                    ))
-                  WHERE u.role = 'penulis'
-                  GROUP BY u.id, u.name, u.email, u.role, u.bio, u.profesi, u.domisili, u.website, u.image, u.karya_eksternal
-                ),
-                deduped AS (
-                  SELECT DISTINCT ON (LOWER(TRIM(name)))
-                    id,
-                    name,
-                    email,
-                    role,
-                    bio,
-                    profesi,
-                    domisili,
-                    website,
-                    image,
-                    karya_eksternal,
-                    total_books
-                  FROM author_books
-                  ORDER BY LOWER(TRIM(name)), total_books DESC, (image IS NOT NULL) DESC
-                )
-                SELECT * FROM deduped
-                ORDER BY total_books DESC, (image IS NOT NULL) DESC, name ASC
+                SELECT
+                  u.id,
+                  u.name,
+                  u.email,
+                  u.role,
+                  u.bio,
+                  u.profesi,
+                  u.domisili,
+                  u.website,
+                  u.image,
+                  u.karya_eksternal,
+                  COUNT(DISTINCT b.id)::int AS total_books
+                FROM "user" u
+                LEFT JOIN book_authors ba
+                  ON ba.user_id = u.id AND ba.status = 'approved'
+                LEFT JOIN books b
+                  ON (b.id = ba.book_id OR b.author_id = u.id)
+                WHERE u.role = 'penulis'
+                GROUP BY u.id, u.name, u.email, u.role, u.bio, u.profesi, u.domisili, u.website, u.image, u.karya_eksternal
+                ORDER BY total_books DESC, (u.image IS NOT NULL) DESC, u.name ASC
                 ${limitClause};
             `);
 
@@ -1630,34 +1754,20 @@ export const SipenaAuthorsController = {
                 return res.status(404).json({ error: "Author not found" });
             }
 
-            // Normalisasi nama & pembersihan gelar untuk pencocokan token yang aman
-            const cleanTitle = (s: string) => s
-                .replace(/\b(prof|dr|dra|drs|ir|h|hj|s\.pd|m\.pd|s\.e|m\.e|s\.si|m\.si|s\.sos|m\.sos|s\.kom|m\.kom|s\.h|m\.h|s\.ip|m\.ip|m\.hum|ph\.d|s\.sn|m\.sn|s\.pt|m\.pt|apt)\b\.?/gi, '')
-                .replace(/\b(penyadur|editor|penyunting|pengalih[- ]bahasa|penulis|pengarang|alih[- ]aksara|dkk)\b:?/gi, '')
-                .replace(/[^a-z0-9]/gi, '')
-                .toLowerCase()
-                .trim();
+            // STRICT ID ONLY: Hanya tampilkan buku yang tertaut pasti via books.author_id atau book_authors (status = 'approved').
+            // Menghilangkan 100% risiko salah tempel karya akibat kemiripan/kesamaan nama penulis.
+            const approvedLinks = await db
+                .select({ bookId: bookAuthors.bookId })
+                .from(bookAuthors)
+                .where(and(eq(bookAuthors.userId, id), eq(bookAuthors.status, "approved")));
 
-            const targetNorm = cleanTitle(author.name);
+            const approvedBookIds = approvedLinks.map(l => l.bookId);
 
-            // 1. Ambil buku yang sudah terhubung pasti (author_id = id)
-            // 2. Serta buku dengan author_id NULL yang berpotensi memiliki token nama cocok
-            const candidateBooks = await db.query.books.findMany({
-                where: or(
-                    eq(books.authorId, id),
-                    sql`${books.authorId} IS NULL`
-                ),
+            const perpusnasWorks = await db.query.books.findMany({
+                where: approvedBookIds.length > 0
+                    ? or(eq(books.authorId, id), inArray(books.id, approvedBookIds))
+                    : eq(books.authorId, id),
                 orderBy: (b, { desc }) => [desc(b.createdAt)]
-            });
-
-            // Filter secara presisi: Hanya terima jika authorId cocok pasti, ATAU
-            // token pengarang terpisah (koma/titik koma/dan/&) 100% cocok dengan nama penulis (mencegah salah tempel nama 1 kata / substring)
-            const perpusnasWorks = candidateBooks.filter(b => {
-                if (b.authorId === id) return true;
-                if (!b.authorName || !targetNorm || targetNorm.length < 3) return false;
-
-                const tokens = b.authorName.split(/[,;|/&\n]|\bdan\b/gi);
-                return tokens.some(tok => cleanTitle(tok) === targetNorm);
             });
 
             res.json({
@@ -1667,6 +1777,240 @@ export const SipenaAuthorsController = {
         } catch (error) {
             console.error("SipenaAuthorsController.getOne error:", error);
             res.status(500).json({ error: "Failed to fetch author" });
+        }
+    },
+
+    // Penulis melihat daftar buku Perpusnas Press yang sudah tertaut / diajukan klaimnya
+    getMyBookClaims: async (req: Request, res: Response) => {
+        try {
+            const userId = req.user?.id;
+            if (!userId) return res.status(401).json({ error: "Unauthorized" });
+
+            const claimRows = await db
+                .select({
+                    id: bookAuthors.id,
+                    bookId: bookAuthors.bookId,
+                    status: bookAuthors.status,
+                    claimedBy: bookAuthors.claimedBy,
+                    notes: bookAuthors.notes,
+                    createdAt: bookAuthors.createdAt,
+                    updatedAt: bookAuthors.updatedAt,
+                    bookTitle: books.title,
+                    bookAuthorName: books.authorName,
+                    bookPublishYear: books.year,
+                    bookCoverUrl: books.coverUrl,
+                    bookCategory: books.category,
+                })
+                .from(bookAuthors)
+                .innerJoin(books, eq(bookAuthors.bookId, books.id))
+                .where(eq(bookAuthors.userId, userId))
+                .orderBy(desc(bookAuthors.updatedAt));
+
+            // Juga sertakan buku yang langsung terhubung lewat books.author_id jika belum ada di book_authors
+            const directBooks = await db.query.books.findMany({
+                where: eq(books.authorId, userId),
+                orderBy: (b, { desc }) => [desc(b.createdAt)],
+            });
+
+            const existingBookIds = new Set(claimRows.map(r => r.bookId));
+            const merged = [...claimRows];
+            for (const b of directBooks) {
+                if (!existingBookIds.has(b.id)) {
+                    merged.push({
+                        id: `direct-${b.id}`,
+                        bookId: b.id,
+                        status: "approved",
+                        claimedBy: "system",
+                        notes: null,
+                        createdAt: b.createdAt,
+                        updatedAt: b.updatedAt,
+                        bookTitle: b.title,
+                        bookAuthorName: b.authorName,
+                        bookPublishYear: b.year,
+                        bookCoverUrl: b.coverUrl,
+                        bookCategory: b.category,
+                    });
+                }
+            }
+
+            res.json(merged);
+        } catch (error) {
+            console.error("SipenaAuthorsController.getMyBookClaims error:", error);
+            res.status(500).json({ error: "Gagal mengambil daftar klaim karya" });
+        }
+    },
+
+    // Penulis mengajukan klaim buku dari katalog Perpusnas Press (status = 'pending', menunggu persetujuan Admin)
+    claimBook: async (req: Request, res: Response) => {
+        try {
+            const userId = req.user?.id;
+            if (!userId) return res.status(401).json({ error: "Unauthorized" });
+
+            const { bookId, notes } = req.body || {};
+            if (!bookId) return res.status(400).json({ error: "bookId wajib diisi" });
+
+            const targetBook = await db.query.books.findFirst({ where: eq(books.id, bookId) });
+            if (!targetBook) return res.status(404).json({ error: "Buku tidak ditemukan di katalog" });
+
+            if (targetBook.authorId === userId) {
+                return res.status(400).json({ error: "Buku ini sudah terhubung dengan profil Anda." });
+            }
+
+            const existing = await db.query.bookAuthors.findFirst({
+                where: and(eq(bookAuthors.bookId, bookId), eq(bookAuthors.userId, userId)),
+            });
+
+            if (existing) {
+                if (existing.status === "approved") {
+                    return res.status(400).json({ error: "Buku ini sudah terverifikasi di profil Anda." });
+                }
+                if (existing.status === "pending") {
+                    return res.status(400).json({ error: "Klaim untuk buku ini sedang menunggu persetujuan Admin." });
+                }
+                // Jika sebelumnya ditolak, izinkan pengajuan ulang
+                const [reclaimed] = await db
+                    .update(bookAuthors)
+                    .set({ status: "pending", claimedBy: "author", notes: notes || null, updatedAt: new Date() })
+                    .where(eq(bookAuthors.id, existing.id))
+                    .returning();
+                return res.status(200).json({ message: "Pengajuan ulang klaim karya berhasil dikirim. Menunggu persetujuan Admin.", claim: reclaimed });
+            }
+
+            const [created] = await db
+                .insert(bookAuthors)
+                .values({
+                    bookId,
+                    userId,
+                    status: "pending",
+                    claimedBy: "author",
+                    notes: notes || null,
+                })
+                .returning();
+
+            res.status(201).json({
+                message: "Klaim karya berhasil diajukan dan sedang menunggu persetujuan Admin.",
+                claim: created,
+            });
+        } catch (error) {
+            console.error("SipenaAuthorsController.claimBook error:", error);
+            res.status(500).json({ error: "Gagal mengajukan klaim karya" });
+        }
+    },
+
+    // Penulis membatalkan klaim pending atau melepas tautan buku dari profilnya
+    removeMyBookClaim: async (req: Request, res: Response) => {
+        try {
+            const userId = req.user?.id;
+            if (!userId) return res.status(401).json({ error: "Unauthorized" });
+
+            const bookId = req.params.bookId as string;
+            await db.delete(bookAuthors).where(and(eq(bookAuthors.bookId, bookId), eq(bookAuthors.userId, userId)));
+            await db.update(books).set({ authorId: null, updatedAt: new Date() }).where(and(eq(books.id, bookId), eq(books.authorId, userId)));
+
+            res.json({ message: "Tautan karya berhasil dihapus dari profil Anda." });
+        } catch (error) {
+            console.error("SipenaAuthorsController.removeMyBookClaim error:", error);
+            res.status(500).json({ error: "Gagal menghapus tautan karya" });
+        }
+    },
+
+    // Admin melihat daftar klaim karya penulis
+    getAdminBookClaims: async (req: Request, res: Response) => {
+        try {
+            const statusFilter = (req.query.status as string) || "all";
+
+            const baseQuery = db
+                .select({
+                    id: bookAuthors.id,
+                    bookId: bookAuthors.bookId,
+                    userId: bookAuthors.userId,
+                    status: bookAuthors.status,
+                    claimedBy: bookAuthors.claimedBy,
+                    notes: bookAuthors.notes,
+                    createdAt: bookAuthors.createdAt,
+                    updatedAt: bookAuthors.updatedAt,
+                    bookTitle: books.title,
+                    bookAuthorName: books.authorName,
+                    bookPublishYear: books.year,
+                    bookCoverUrl: books.coverUrl,
+                    authorName: users.name,
+                    authorEmail: users.email,
+                    authorImage: users.image,
+                    authorRole: users.role,
+                })
+                .from(bookAuthors)
+                .innerJoin(books, eq(bookAuthors.bookId, books.id))
+                .innerJoin(users, eq(bookAuthors.userId, users.id));
+
+            const rows = statusFilter && statusFilter !== "all"
+                ? await baseQuery.where(eq(bookAuthors.status, statusFilter)).orderBy(desc(bookAuthors.createdAt))
+                : await baseQuery.orderBy(desc(bookAuthors.createdAt));
+
+            res.json(rows);
+        } catch (error) {
+            console.error("SipenaAuthorsController.getAdminBookClaims error:", error);
+            res.status(500).json({ error: "Gagal mengambil data klaim karya penulis" });
+        }
+    },
+
+    // Admin menyetujui atau menolak klaim karya penulis
+    reviewBookClaim: async (req: Request, res: Response) => {
+        try {
+            const id = req.params.id as string;
+            const { status, notes } = req.body || {};
+
+            if (!["approved", "rejected"].includes(status)) {
+                return res.status(400).json({ error: "Status harus 'approved' atau 'rejected'" });
+            }
+
+            const existing = await db.query.bookAuthors.findFirst({ where: eq(bookAuthors.id, id) });
+            if (!existing) return res.status(404).json({ error: "Data klaim tidak ditemukan" });
+
+            const [updated] = await db
+                .update(bookAuthors)
+                .set({
+                    status,
+                    notes: notes !== undefined ? notes : existing.notes,
+                    updatedAt: new Date(),
+                })
+                .where(eq(bookAuthors.id, id))
+                .returning();
+
+            const [targetBook, targetUser] = await Promise.all([
+                db.query.books.findFirst({ where: eq(books.id, existing.bookId) }),
+                db.query.users.findFirst({ where: eq(users.id, existing.userId) }),
+            ]);
+
+            if (status === "approved" && targetUser && ["pengunjung", "user", "calon_penulis"].includes(targetUser.role || "")) {
+                await db.update(users).set({ role: "penulis", updatedAt: new Date() }).where(eq(users.id, targetUser.id));
+            }
+
+            try {
+                await db.insert(notifications).values({
+                    userId: existing.userId,
+                    type: status === "approved" ? "approved" : "revision",
+                    title: status === "approved" ? "Klaim Karya Disetujui" : "Klaim Karya Ditolak",
+                    message: status === "approved"
+                        ? `Klaim karya Anda untuk buku "${targetBook?.title || 'Terbitan Perpusnas Press'}" telah disetujui Admin dan kini tampil di halaman profil penulis.`
+                        : `Klaim karya Anda untuk buku "${targetBook?.title || 'Terbitan Perpusnas Press'}" ditolak oleh Admin.${notes ? ` Catatan: ${notes}` : ''}`,
+                });
+            } catch {
+                // non-fatal notification failure
+            }
+
+            writeAuditLog({
+                userId: req.user?.id,
+                action: "update_user",
+                target: targetBook?.title || existing.bookId,
+                targetId: existing.id,
+                meta: { claimStatus: status, authorName: targetUser?.name, notes },
+                ipAddress: req.ip,
+            });
+
+            res.json({ message: status === "approved" ? "Klaim karya disetujui." : "Klaim karya ditolak.", claim: updated });
+        } catch (error) {
+            console.error("SipenaAuthorsController.reviewBookClaim error:", error);
+            res.status(500).json({ error: "Gagal memproses verifikasi klaim karya" });
         }
     },
 
@@ -1685,11 +2029,10 @@ export const SipenaAuthorsController = {
 
             const isInstantToken = token && typeof token === "string" && token.trim().toUpperCase() === "PERPUSNAS-PENULIS-2026";
             const newRole = isInstantToken ? "penulis" : "calon_penulis";
-            const newStatus = isInstantToken ? "active" : "pending";
 
             const updateData: Record<string, any> = {
                 role: newRole,
-                status: newStatus,
+                status: "active", // Tetap active agar pengguna tidak terkunci saat login ulang sambil menunggu review
                 updatedAt: new Date()
             };
 
@@ -1731,6 +2074,29 @@ export const SipenaAuthorsController = {
                 .set(updateData)
                 .where(eq(users.id, userId))
                 .returning();
+
+            // Kirim notifikasi ke seluruh Admin/Reviewer aktif jika ada pengajuan verifikasi penulis baru
+            if (!isInstantToken && updated) {
+                try {
+                    const adminUsers = await db.query.users.findMany({
+                        where: and(
+                            eq(users.status, "active"),
+                            or(eq(users.role, "admin"), eq(users.isReviewer, true))
+                        ),
+                        columns: { id: true },
+                    });
+                    for (const adm of adminUsers) {
+                        await db.insert(notifications).values({
+                            userId: adm.id,
+                            type: "author_request",
+                            title: "Pengajuan Verifikasi Penulis Baru",
+                            message: `${updated.name || updated.email} mengajukan verifikasi sebagai Penulis Resmi Perpusnas Press. Silakan tinjau di Admin SiPena → Pengguna → Pengunjung.`,
+                        });
+                    }
+                } catch (notifErr) {
+                    console.warn("[SipenaAuthorsController.submitRequest] Gagal mengirim notifikasi ke admin:", notifErr);
+                }
+            }
 
             res.json({
                 success: true,

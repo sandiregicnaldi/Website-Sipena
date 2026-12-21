@@ -3,7 +3,7 @@ import './AdminLayout.css';
 import { 
   Users, FileDown, Calendar, Globe, Edit, Trash2, 
   CheckCircle, Plus, Save, KeyRound, Sparkles, RefreshCw, 
-  ToggleLeft, ToggleRight, Loader2, Award, Clock, Upload, Image, X, Eye, Type
+  ToggleLeft, ToggleRight, Loader2, Award, Clock, Upload, Image, X, Eye, Type, Copy
 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import { useEvent, checkIfClaimOpen } from '../../context/EventContext';
@@ -39,7 +39,7 @@ const CERT_FONT_FAMILIES = [
 const EMPTY_FORM = {
   judul: '', tanggal: '', jamKegiatan: '09:00 - 12:00 WIB', lokasi: '', urlZoom: '',
   narasumber: [''], penjelasan: '', status: 'Akan Datang',
-  peserta: 0, certificateToken: '', isClaimOpen: null, claimOpensAt: null,
+  peserta: 0, certificateToken: '', tokenAutoRotate: true, isClaimOpen: null, claimOpensAt: null,
   bannerUrl: '', certificateTemplateUrl: '', certNamePosY: 96,
   certFontSize: 24, certFontFamily: 'helvetica'
 };
@@ -60,7 +60,7 @@ const Toast = ({ msg, onClose }) => (
 const AdminKegiatan = () => {
   const { 
     events, addEvent, updateEvent, deleteEvent, 
-    toggleClaimStatus, getParticipants 
+    toggleClaimStatus, getParticipants, refreshEvents 
   } = useEvent();
   const { showConfirm } = useDialog();
 
@@ -75,6 +75,8 @@ const AdminKegiatan = () => {
   const [toast, setToast]             = useState('');
   const [uploadingBanner, setUploadingBanner] = useState(false);
   const [uploadingCertTemplate, setUploadingCertTemplate] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const lastRotatedRef = useRef(0);
   const [cropModal, setCropModal] = useState({
     isOpen: false,
     imageSrc: null,
@@ -87,6 +89,61 @@ const AdminKegiatan = () => {
     setCurrentPage(1);
   }, [search]);
 
+  // Sinkronisasi otomatis daftar kegiatan & jumlah peserta saat halaman dibuka, kembali fokus, atau berkala
+  useEffect(() => {
+    refreshEvents();
+    const handleFocus = () => {
+      if (document.visibilityState !== 'hidden') {
+        refreshEvents();
+      }
+    };
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleFocus);
+    const intervalId = setInterval(() => {
+      if (document.visibilityState !== 'hidden') {
+        refreshEvents();
+      }
+    }, 15000);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleFocus);
+      clearInterval(intervalId);
+    };
+  }, []);
+
+  // Hitung mundur real-time (1 detik) untuk token dinamis 15 menit
+  useEffect(() => {
+    const tickId = setInterval(() => {
+      setNowTick(Date.now());
+    }, 1000);
+    return () => clearInterval(tickId);
+  }, []);
+
+  // Otomatis refresh token dari server begitu slot 15 menit berganti
+  useEffect(() => {
+    const hasExpiredDynamic = events.some(
+      (ev) => ev.tokenAutoRotate && ev.tokenExpiresAt && nowTick >= ev.tokenExpiresAt
+    );
+    if (hasExpiredDynamic && nowTick - lastRotatedRef.current > 3000) {
+      lastRotatedRef.current = nowTick;
+      refreshEvents();
+    }
+  }, [nowTick, events]);
+
+  const formatCountdown = (expiresAt) => {
+    if (!expiresAt) return '';
+    const diffSec = Math.max(0, Math.floor((expiresAt - nowTick) / 1000));
+    const mins = Math.floor(diffSec / 60);
+    const secs = diffSec % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  };
+
+  const handleCopyToken = (tokenStr) => {
+    if (!tokenStr) return;
+    navigator.clipboard.writeText(tokenStr);
+    showToast(`Token "${tokenStr}" berhasil disalin! Siap ditempel di chat Zoom.`);
+  };
+
   // Muat data peserta asli dari database saat modal peserta dibuka
   useEffect(() => {
     if (!pesertaModal) {
@@ -98,6 +155,7 @@ const AdminKegiatan = () => {
         setLoadingPeserta(true);
         const data = await getParticipants(pesertaModal.id);
         setPesertaList(data || []);
+        refreshEvents();
       } catch (err) {
         console.error("Gagal mengambil data peserta:", err);
       } finally {
@@ -521,19 +579,62 @@ const AdminKegiatan = () => {
                         </div>
                       </td>
                       <td>
-                        {e.certificateToken ? (
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
-                            <span style={{
-                              background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe',
-                              padding: '0.2rem 0.5rem', borderRadius: '4px', fontWeight: 700,
-                              fontSize: '0.8rem', letterSpacing: '0.5px'
-                            }}>
-                              {e.certificateToken}
-                            </span>
-                          </div>
-                        ) : (
-                          <span style={{ fontSize: '0.78rem', color: '#dc2626', fontStyle: 'italic' }}>Belum Diset</span>
-                        )}
+                        {(() => {
+                          const displayToken = e.activeCertificateToken || e.certificateToken;
+                          const remainingMs = e.tokenExpiresAt ? e.tokenExpiresAt - nowTick : null;
+                          const isNearRotation = remainingMs !== null && remainingMs <= 120000;
+                          if (!displayToken) {
+                            return <span style={{ fontSize: '0.78rem', color: '#dc2626', fontStyle: 'italic' }}>Belum Diset</span>;
+                          }
+                          return (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', alignItems: 'flex-start' }}>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                                <span style={{
+                                  background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe',
+                                  padding: '0.2rem 0.5rem', borderRadius: '4px', fontWeight: 700,
+                                  fontSize: '0.8rem', letterSpacing: '0.5px', fontFamily: 'monospace'
+                                }}>
+                                  {displayToken}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyToken(displayToken)}
+                                  title="Salin token aktif untuk dibagikan di Zoom"
+                                  style={{
+                                    background: '#ffffff', border: '1px solid #cbd5e1', color: '#334155',
+                                    padding: '0.22rem 0.38rem', borderRadius: '4px', cursor: 'pointer',
+                                    display: 'inline-flex', alignItems: 'center', gap: '0.2rem', fontSize: '0.7rem', fontWeight: 600
+                                  }}
+                                >
+                                  <Copy size={12} /> Salin
+                                </button>
+                              </div>
+                              {e.tokenAutoRotate ? (
+                                <span style={{
+                                  fontSize: '0.69rem',
+                                  fontWeight: 600,
+                                  color: isNearRotation ? '#b45309' : '#047857',
+                                  background: isNearRotation ? '#fef3c7' : '#ecfdf5',
+                                  border: `1px solid ${isNearRotation ? '#fde68a' : '#a7f3d0'}`,
+                                  padding: '0.1rem 0.45rem',
+                                  borderRadius: '999px',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '0.25rem'
+                                }}>
+                                  <RefreshCw size={10} />
+                                  {remainingMs !== null && remainingMs <= 0
+                                    ? 'Memperbarui token...'
+                                    : `Ganti dalam ${formatCountdown(e.tokenExpiresAt)}`}
+                                </span>
+                              ) : (
+                                <span style={{ fontSize: '0.68rem', color: '#64748b' }}>
+                                  Mode statis (manual)
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td>
                         {/* Status Klaim & Sakelar Kilat */}
@@ -696,36 +797,88 @@ const AdminKegiatan = () => {
               {/* ── TOKEN SERTIFIKAT KHUSUS ── */}
               <div style={{
                 background: '#f8fafc', border: '1px solid #cbd5e1',
-                borderRadius: 'var(--radius-md)', padding: '1rem'
+                borderRadius: 'var(--radius-md)', padding: '1rem',
+                display: 'flex', flexDirection: 'column', gap: '0.65rem'
               }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
                   <label style={{ ...labelStyle, marginBottom: 0, color: '#1e40af', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                     <KeyRound size={15} /> Token Sertifikat Khusus *
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const newToken = generateRandomToken();
-                      setModal(p => ({ ...p, data: { ...p.data, certificateToken: newToken } }));
-                    }}
-                    style={{
-                      background: 'none', border: 'none', color: '#2563eb',
-                      cursor: 'pointer', fontSize: '0.75rem', fontWeight: 600,
-                      display: 'inline-flex', alignItems: 'center', gap: '0.2rem'
-                    }}
-                  >
-                    <Sparkles size={12} /> Generate Acak
-                  </button>
+                  <label style={{
+                    display: 'inline-flex', alignItems: 'center', gap: '0.45rem',
+                    fontSize: '0.76rem', fontWeight: 700,
+                    color: modal.data.tokenAutoRotate !== false ? '#047857' : '#475569',
+                    background: modal.data.tokenAutoRotate !== false ? '#ecfdf5' : '#f1f5f9',
+                    border: `1px solid ${modal.data.tokenAutoRotate !== false ? '#a7f3d0' : '#cbd5e1'}`,
+                    padding: '0.25rem 0.6rem', borderRadius: '999px', cursor: 'pointer', userSelect: 'none'
+                  }}>
+                    <input
+                      type="checkbox"
+                      checked={modal.data.tokenAutoRotate !== false}
+                      onChange={e => setModal(p => ({ ...p, data: { ...p.data, tokenAutoRotate: e.target.checked } }))}
+                      style={{ accentColor: '#059669', cursor: 'pointer', margin: 0 }}
+                    />
+                    <RefreshCw size={12} /> Rotasi Otomatis Tiap 15 Menit
+                  </label>
                 </div>
-                <input
-                  style={{ ...inputStyle, fontWeight: 700, letterSpacing: '1px', textTransform: 'uppercase', background: 'white' }}
-                  required
-                  placeholder="Mis: SIPENA-LIT2026"
-                  value={modal.data.certificateToken || ''}
-                  onChange={e => setModal(p => ({ ...p, data: { ...p.data, certificateToken: e.target.value.toUpperCase() } }))}
-                />
-                <span style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', marginTop: '0.35rem', display: 'block' }}>
-                  Kode ini akan dibagikan panitia di ruang Zoom 15 menit sebelum acara berakhir untuk diklaim peserta.
+
+                {modal.data.tokenAutoRotate !== false && modal.mode === 'edit' && modal.data.activeCertificateToken && (
+                  <div style={{
+                    background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '6px',
+                    padding: '0.55rem 0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem'
+                  }}>
+                    <div style={{ fontSize: '0.78rem', color: '#1e3a8a' }}>
+                      Token Aktif Saat Ini: <strong style={{ fontFamily: 'monospace', fontSize: '0.88rem', letterSpacing: '0.5px' }}>{modal.data.activeCertificateToken}</strong>
+                      {modal.data.tokenExpiresAt && (
+                        <span style={{ marginLeft: '0.5rem', fontSize: '0.72rem', color: '#047857', fontWeight: 600 }}>
+                          (Berganti dalam {formatCountdown(modal.data.tokenExpiresAt)})
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyToken(modal.data.activeCertificateToken)}
+                      className="btn btn-outline"
+                      style={{ padding: '0.2rem 0.55rem', fontSize: '0.72rem', background: '#fff', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
+                    >
+                      <Copy size={12} /> Salin Token
+                    </button>
+                  </div>
+                )}
+
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.3rem' }}>
+                    <span style={{ fontSize: '0.74rem', fontWeight: 600, color: '#475569' }}>
+                      {modal.data.tokenAutoRotate !== false ? 'Kunci Dasar Unik Kegiatan (Seed)' : 'Kode Token Statis'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const newToken = generateRandomToken();
+                        setModal(p => ({ ...p, data: { ...p.data, certificateToken: newToken } }));
+                      }}
+                      style={{
+                        background: 'none', border: 'none', color: '#2563eb',
+                        cursor: 'pointer', fontSize: '0.75rem', fontWeight: 600,
+                        display: 'inline-flex', alignItems: 'center', gap: '0.2rem'
+                      }}
+                    >
+                      <Sparkles size={12} /> Generate Acak
+                    </button>
+                  </div>
+                  <input
+                    style={{ ...inputStyle, fontWeight: 700, letterSpacing: '1px', textTransform: 'uppercase', background: 'white' }}
+                    required
+                    placeholder="Mis: SIPENA-LIT2026"
+                    value={modal.data.certificateToken || ''}
+                    onChange={e => setModal(p => ({ ...p, data: { ...p.data, certificateToken: e.target.value.toUpperCase() } }))}
+                  />
+                </div>
+
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', display: 'block', lineHeight: 1.45 }}>
+                  {modal.data.tokenAutoRotate !== false
+                    ? 'Mode Dinamis Aktif: Token aktif berganti otomatis setiap 15 menit (+2 menit toleransi ketik setelah pergantian) agar tidak disalahgunakan di luar sesi Zoom. Salin token aktif dari tabel kegiatan untuk dibagikan ke peserta.'
+                    : 'Mode Statis: Kode di atas berlaku tetap selama klaim dibuka dan dibagikan panitia di ruang Zoom.'}
                 </span>
               </div>
 
@@ -1053,14 +1206,31 @@ const AdminKegiatan = () => {
                     boxShadow: '0 4px 14px rgba(0,0,0,0.08)',
                     userSelect: 'none'
                   }}>
-                    {/* Background: Custom Image atau Standar Perpusnas */}
-                    {modal.data.certificateTemplateUrl && !modal.data.certificateTemplateUrl.toLowerCase().endsWith('.pdf') ? (
-                      <img
-                        src={modal.data.certificateTemplateUrl}
-                        alt="Template Sertifikat"
-                        style={{ width: '100%', height: '100%', objectFit: 'fill', display: 'block' }}
-                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                      />
+                    {/* Background: Custom Image / PDF atau Standar Perpusnas */}
+                    {modal.data.certificateTemplateUrl ? (
+                      modal.data.certificateTemplateUrl.toLowerCase().split('?')[0].endsWith('.pdf') ? (
+                        <iframe
+                          key={modal.data.certificateTemplateUrl}
+                          src={`${modal.data.certificateTemplateUrl}#toolbar=0&navpanes=0&scrollbar=0&view=Fit`}
+                          title="Preview Template PDF Sertifikat"
+                          style={{
+                            width: '100%',
+                            height: '100%',
+                            border: 'none',
+                            display: 'block',
+                            pointerEvents: 'none',
+                            background: '#ffffff'
+                          }}
+                        />
+                      ) : (
+                        <img
+                          key={modal.data.certificateTemplateUrl}
+                          src={modal.data.certificateTemplateUrl}
+                          alt="Template Sertifikat"
+                          style={{ width: '100%', height: '100%', objectFit: 'fill', display: 'block' }}
+                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                        />
+                      )
                     ) : (
                       <div style={{
                         width: '100%',
@@ -1499,7 +1669,12 @@ const AdminKegiatan = () => {
             <div style={{ padding: '1.5rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
                 <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                  Token Acara: <strong>{pesertaModal.certificateToken || '-'}</strong>
+                  Token Aktif: <strong>{pesertaModal.activeCertificateToken || pesertaModal.certificateToken || '-'}</strong>
+                  {pesertaModal.tokenAutoRotate && (
+                    <span style={{ marginLeft: '0.4rem', fontSize: '0.75rem', color: '#047857', fontWeight: 600 }}>
+                      (Dinamis 15 menit)
+                    </span>
+                  )}
                 </span>
                 <button
                   onClick={exportCSV}

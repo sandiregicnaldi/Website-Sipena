@@ -9,7 +9,7 @@ import { useAuth } from '../context/AuthContext';
 import { useEvent, checkIfClaimOpen } from '../context/EventContext';
 import { useDialog } from '../context/DialogContext';
 import { SipenaAPI } from '../lib/api';
-import jsPDF from 'jspdf';
+import { generateAndDownloadCertificatePDF } from '../utils/certificatePdf';
 import './EventDetail.css';
 
 const EventDetail = () => {
@@ -135,137 +135,19 @@ const EventDetail = () => {
   const downloadCertificatePDF = async (certData) => {
     if (!event) return;
     try {
-      const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-      const width = 297;
-      const height = 210;
-
-      const templateUrl = event.certificateTemplateUrl || event.certificate_template_url;
-      const recipientName = certData?.name || user?.namaLengkap || user?.name || 'Peserta Terdaftar';
-      const namePosY = Number(event.certNamePosY || event.cert_name_pos_y) || 96;
-      const certFontSize = Number(event.certFontSize || event.cert_font_size) || 24;
-      const certFontFamily = String(event.certFontFamily || event.cert_font_family || 'helvetica').toLowerCase();
-      const validFont = ['helvetica', 'times', 'courier'].includes(certFontFamily) ? certFontFamily : 'helvetica';
-      const certNumber = certData?.certificateNumber || certData?.certificate_number || `SIPENA/CERT/${new Date().getFullYear()}/XI/0001`;
-
-      let hasCustomTemplate = false;
-
-      if (templateUrl) {
-        try {
-          const img = await new Promise((resolve, reject) => {
-            const i = new window.Image();
-            i.crossOrigin = 'anonymous';
-            i.onload = () => resolve(i);
-            i.onerror = reject;
-            i.src = templateUrl;
-          });
-          doc.addImage(img, 'PNG', 0, 0, width, height);
-          hasCustomTemplate = true;
-        } catch (imgErr) {
-          console.warn('Template sertifikat kustom tidak dapat dimuat sebagai gambar, menggunakan format standar:', imgErr);
-        }
-      }
-
-      if (!hasCustomTemplate) {
-        // Background
-        doc.setFillColor(250, 250, 252);
-        doc.rect(0, 0, width, height, 'F');
-
-        // Bingkai ganda elegan (Biru Perpusnas & Emas)
-        doc.setDrawColor(30, 58, 138); // Blue 900
-        doc.setLineWidth(2.5);
-        doc.rect(10, 10, width - 20, height - 20);
-
-        doc.setDrawColor(202, 138, 4); // Amber 600
-        doc.setLineWidth(0.8);
-        doc.rect(14, 14, width - 28, height - 28);
-
-        // Header Lembaga
-        doc.setFontSize(11);
-        doc.setFont('helvetica', 'bold');
-        doc.setTextColor(30, 58, 138);
-        doc.text('PERPUSNAS PRESS • PERPUSTAKAAN NASIONAL REPUBLIK INDONESIA', 148.5, 30, { align: 'center' });
-
-        doc.setFontSize(8.5);
-        doc.setFont('helvetica', 'normal');
-        doc.setTextColor(100, 116, 139);
-        doc.text('Sistem Informasi & Pengelolaan Penerbitan Buku SiPena', 148.5, 36, { align: 'center' });
-
-        // Judul Sertifikat
-        doc.setFontSize(26);
-        doc.setFont('helvetica', 'bold');
-        doc.setTextColor(15, 23, 42);
-        doc.text('SERTIFIKAT KEHADIRAN', 148.5, 54, { align: 'center' });
-
-        // Nomor Registrasi Sertifikat Resmi
-        doc.setFontSize(10);
-        doc.setFont('helvetica', 'normal');
-        doc.setTextColor(71, 85, 105);
-        doc.text(`Nomor Registrasi: ${certNumber}`, 148.5, 62, { align: 'center' });
-
-        // Diberikan kepada
-        doc.setFontSize(12);
-        doc.setTextColor(100, 116, 139);
-        doc.text('Diberikan dengan hormat kepada:', 148.5, 80, { align: 'center' });
-
-        // Keterangan Partisipasi
-        doc.setFontSize(12);
-        doc.setFont('helvetica', 'normal');
-        doc.setTextColor(71, 85, 105);
-        doc.text('Atas partisipasi aktif dan kehadirannya dalam kegiatan:', 148.5, 120, { align: 'center' });
-
-        // Judul Kegiatan
-        doc.setFontSize(16);
-        doc.setFont('helvetica', 'bold');
-        doc.setTextColor(15, 23, 42);
-        doc.text(event.judul || event.title || 'Kegiatan SiPena', 148.5, 134, { align: 'center' });
-
-        // Tanggal & Waktu
-        const eventDateStr = new Date(event.tanggal || event.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
-        doc.setFontSize(10.5);
-        doc.setFont('helvetica', 'normal');
-        doc.setTextColor(100, 116, 139);
-        doc.text(`Diselenggarakan pada ${eventDateStr} • ${event.jamKegiatan || event.time || ''}`, 148.5, 144, { align: 'center' });
-
-        // Tanda Tangan
-        doc.setDrawColor(226, 232, 240);
-        doc.setLineWidth(0.5);
-        doc.line(40, 168, 100, 168);
-        doc.line(197, 168, 257, 168);
-
-        doc.setFontSize(9.5);
-        doc.setFont('helvetica', 'bold');
-        doc.setTextColor(30, 58, 138);
-        doc.text('Panitia Pelaksana', 70, 175, { align: 'center' });
-        doc.text('Perpusnas Press', 227, 175, { align: 'center' });
-
-        doc.setFontSize(8);
-        doc.setFont('helvetica', 'normal');
-        doc.setTextColor(148, 163, 184);
-        doc.text('Dokumen ini resmi diterbitkan secara elektronik melalui Portal SiPena Perpusnas Press.', 148.5, 194, { align: 'center' });
-      } else {
-        // Pada template kustom: tetap cetak nomor registrasi di guideline atas jika disediakan
-        doc.setFontSize(9.5);
-        doc.setFont('helvetica', 'normal');
-        doc.setTextColor(71, 85, 105);
-        doc.text(`Nomor Registrasi: ${certNumber}`, 148.5, 62, { align: 'center' });
-      }
-
-      // Nama Peserta (Menggunakan posisi vertikal kustom certNamePosY, ukuran font, dan jenis font)
-      doc.setFontSize(certFontSize);
-      doc.setFont(validFont, 'bold');
-      doc.setTextColor(30, 58, 138);
-      doc.text(recipientName, 148.5, namePosY, { align: 'center' });
-
-      // Instansi jika ada
-      if (certData?.institution) {
-        doc.setFontSize(Math.max(9, Math.round(certFontSize * 0.45)));
-        doc.setFont(validFont, 'italic');
-        doc.setTextColor(71, 85, 105);
-        doc.text(certData.institution, 148.5, namePosY + (certFontSize * 0.35), { align: 'center' });
-      }
-
-      const fileName = `Sertifikat_${(event.judul || event.title || 'Kegiatan').replace(/[^a-zA-Z0-9]/g, '_')}.pdf`;
-      doc.save(fileName);
+      const eventDateStr = new Date(event.tanggal || event.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+      await generateAndDownloadCertificatePDF({
+        templateUrl: event.certificateTemplateUrl || event.certificate_template_url,
+        recipientName: certData?.name || user?.namaLengkap || user?.name || 'Peserta Terdaftar',
+        institution: certData?.institution || '',
+        certNumber: certData?.certificateNumber || certData?.certificate_number || `SIPENA/CERT/${new Date().getFullYear()}/XI/0001`,
+        eventTitle: event.judul || event.title || 'Kegiatan SiPena',
+        eventDateStr,
+        eventTimeStr: event.jamKegiatan || event.time || '',
+        namePosY: event.certNamePosY || event.cert_name_pos_y || 96,
+        certFontSize: event.certFontSize || event.cert_font_size || 24,
+        certFontFamily: event.certFontFamily || event.cert_font_family || 'helvetica',
+      });
       showToast({ message: 'Sertifikat berhasil diunduh dalam format PDF!', type: 'success' });
     } catch (err) {
       console.error("Gagal generate PDF:", err);
@@ -314,6 +196,8 @@ const EventDetail = () => {
   };
 
   const eventDate = new Date(event.tanggal || event.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+  const rawEventTime = String(event.jamKegiatan || event.time || '09:00 - 12:00').trim();
+  const formattedEventTime = /\b(WIB|WITA|WIT)\b/i.test(rawEventTime) ? rawEventTime : `${rawEventTime} WIB`;
   const speakers = Array.isArray(event.narasumber) ? event.narasumber : (event.speakers || []);
   const zoomUrl = event.urlZoom || event.zoomUrl;
 
@@ -406,7 +290,7 @@ const EventDetail = () => {
                   <div className="info-icon"><Clock size={20} /></div>
                   <div className="info-text">
                     <span className="info-label">Waktu</span>
-                    <span className="info-value">{(event.jamKegiatan || event.time || '09:00 - 12:00')} WIB</span>
+                    <span className="info-value">{formattedEventTime}</span>
                   </div>
                 </li>
                 <li>
@@ -418,193 +302,144 @@ const EventDetail = () => {
                 </li>
               </ul>
 
-              {/* ── AKSES ZOOM LANGSUNG (PUBLIC TANPA LOGIN) ── */}
-              {zoomUrl ? (
-                <div style={{
-                  background: 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)',
-                  border: '1px solid #93c5fd',
-                  borderRadius: '0.75rem',
-                  padding: '1rem',
-                  marginBottom: '1.25rem'
-                }}>
-                  <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#1e40af', display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.4rem' }}>
-                    <ExternalLink size={16} /> Tautan Acara Virtual (Zoom)
-                  </div>
-                  <p style={{ fontSize: '0.78rem', color: '#3b82f6', margin: '0 0 0.75rem', lineHeight: 1.4 }}>
-                    Terbuka untuk umum. Klik tombol di bawah untuk langsung bergabung ke ruang konferensi Zoom:
-                  </p>
-                  <a
-                    href={zoomUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn btn-primary w-100"
-                    style={{
-                      background: '#2563eb',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '0.5rem',
-                      textDecoration: 'none',
-                      fontSize: '0.9rem',
-                      fontWeight: 600
-                    }}
-                  >
-                    <ExternalLink size={16} /> Gabung Sesi Zoom
-                  </a>
-                </div>
-              ) : (
-                <div style={{
-                  background: '#f8fafc',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: '0.5rem',
-                  padding: '0.75rem',
-                  marginBottom: '1.25rem',
-                  fontSize: '0.8rem',
-                  color: '#64748b',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.4rem'
-                }}>
-                  <Info size={15} /> Tautan ruang pertemuan virtual akan disediakan panitia saat acara berlangsung.
-                </div>
-              )}
-
-              {/* ── KARTU SERTIFIKAT KEHADIRAN RESMI ── */}
-              <div style={{
-                background: userCert ? '#f0fdf4' : (claimStatus.open ? '#f0fdf4' : '#fffbeb'),
-                border: `1px solid ${userCert ? '#86efac' : (claimStatus.open ? '#86efac' : '#fde68a')}`,
-                borderRadius: '0.75rem',
-                padding: '1rem',
-                marginBottom: '1rem'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.4rem' }}>
-                  <Award size={18} color={userCert ? '#16a34a' : (claimStatus.open ? '#16a34a' : '#d97706')} />
-                  <span style={{ fontSize: '0.9rem', fontWeight: 700, color: userCert ? '#166534' : (claimStatus.open ? '#166534' : '#92400e') }}>
-                    Sertifikat Kehadiran
-                  </span>
-                </div>
-
-                {/* Kondisi 1: User Sudah Memiliki Sertifikat */}
-                {userCert ? (
-                  <div>
-                    <div style={{
-                      background: 'white',
-                      border: '1px solid #bbf7d0',
-                      borderRadius: '0.5rem',
-                      padding: '0.75rem',
-                      fontSize: '0.8rem',
-                      color: '#166534',
-                      marginBottom: '0.75rem'
-                    }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: 600 }}>
-                        <ShieldCheck size={16} color="#16a34a" /> Terverifikasi &amp; Tersimpan di Akun
-                      </div>
-                      <div style={{ fontSize: '0.75rem', color: '#475569', marginTop: '0.25rem' }}>
-                        No: <strong>{userCert.certificateNumber || userCert.certificate_number}</strong>
-                      </div>
+              <div className="event-sidebar-actions">
+                {/* ── AKSES ZOOM LANGSUNG (PUBLIC TANPA LOGIN) ── */}
+                {zoomUrl ? (
+                  <div className="event-sidebar-box event-sidebar-box--zoom">
+                    <div className="event-sidebar-box__title" style={{ color: '#1e40af' }}>
+                      <ExternalLink size={16} /> Tautan Acara Virtual (Zoom)
                     </div>
-                    <button
-                      className="btn w-100"
-                      onClick={() => downloadCertificatePDF(userCert)}
-                      style={{
-                        background: '#16a34a',
-                        color: 'white',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '0.5rem',
-                        fontWeight: 600,
-                        padding: '0.75rem'
-                      }}
+                    <p className="event-sidebar-box__desc" style={{ color: '#2563eb' }}>
+                      Terbuka untuk umum. Klik tombol di bawah untuk langsung bergabung ke ruang konferensi Zoom:
+                    </p>
+                    <a
+                      href={zoomUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-primary event-sidebar-btn"
+                      style={{ background: '#2563eb', textDecoration: 'none' }}
                     >
-                      <Download size={18} /> Unduh Sertifikat (PDF)
-                    </button>
+                      <ExternalLink size={16} /> Gabung Sesi Zoom
+                    </a>
                   </div>
                 ) : (
-                  /* Kondisi 2: Belum Klaim */
-                  <div>
-                    <p style={{ fontSize: '0.78rem', color: '#475569', margin: '0 0 0.75rem', lineHeight: 1.4 }}>
-                      Dapatkan sertifikat resmi dengan memasukkan token yang diumumkan panitia di ruang Zoom (15 menit sebelum acara usai).
-                    </p>
-
-                    {/* Jika Klaim Belum Buka */}
-                    {!claimStatus.open ? (
-                      <div style={{
-                        background: '#fef3c7',
-                        border: '1px solid #fde047',
-                        borderRadius: '0.5rem',
-                        padding: '0.65rem',
-                        fontSize: '0.78rem',
-                        color: '#92400e',
-                        display: 'flex',
-                        alignItems: 'flex-start',
-                        gap: '0.45rem'
-                      }}>
-                        <Clock size={16} style={{ flexShrink: 0, marginTop: '0.1rem' }} />
-                        <div>
-                          <strong>Klaim Belum Dibuka</strong>
-                          <div style={{ marginTop: '0.15rem' }}>
-                            {claimStatus.msg || 'Tombol klaim akan aktif otomatis 15 menit sebelum acara Zoom berakhir.'}
-                          </div>
-                        </div>
-                      </div>
-                    ) : (
-                      /* Jika Klaim Sedang Buka */
-                      <div>
-                        {!user ? (
-                          <button
-                            className="btn btn-primary w-100"
-                            onClick={() => navigate('/login')}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              gap: '0.5rem',
-                              fontWeight: 600
-                            }}
-                          >
-                            Masuk untuk Klaim Sertifikat
-                          </button>
-                        ) : (
-                          <button
-                            className="btn w-100"
-                            onClick={() => setShowClaimModal(true)}
-                            style={{
-                              background: 'linear-gradient(135deg, #16a34a, #15803d)',
-                              color: 'white',
-                              border: 'none',
-                              borderRadius: 'var(--radius-md)',
-                              padding: '0.85rem',
-                              fontWeight: 700,
-                              fontSize: '0.95rem',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              gap: '0.5rem',
-                              boxShadow: '0 4px 12px rgba(22, 163, 74, 0.25)'
-                            }}
-                          >
-                            <Sparkles size={18} /> Klaim &amp; Unduh Sertifikat
-                          </button>
-                        )}
-                      </div>
-                    )}
+                  <div className="event-sidebar-box event-sidebar-box--muted">
+                    <Info size={15} style={{ flexShrink: 0, marginTop: '0.1rem' }} />
+                    <span>Tautan ruang pertemuan virtual akan disediakan panitia saat acara berlangsung.</span>
                   </div>
                 )}
-              </div>
 
-              {/* ── BAGIKAN KEGIATAN ── */}
-              <button
-                className="btn btn-outline w-100"
-                style={{ display: 'flex', justifyContent: 'center', gap: '0.5rem', fontSize: '0.85rem' }}
-                onClick={() => { 
-                  navigator.clipboard.writeText(window.location.href); 
-                  showToast({ message: 'Tautan kegiatan berhasil disalin ke clipboard!', type: 'info' }); 
-                }}
-              >
-                <Share2 size={16} /> Salin Tautan Kegiatan
-              </button>
+                {/* ── KARTU SERTIFIKAT KEHADIRAN RESMI ── */}
+                <div
+                  className="event-sidebar-box"
+                  style={{
+                    background: userCert ? '#f0fdf4' : (claimStatus.open ? '#f0fdf4' : '#fffbeb'),
+                    border: `1px solid ${userCert ? '#86efac' : (claimStatus.open ? '#86efac' : '#fde68a')}`,
+                  }}
+                >
+                  <div className="event-sidebar-box__title" style={{ color: userCert ? '#166534' : (claimStatus.open ? '#166534' : '#92400e') }}>
+                    <Award size={17} color={userCert ? '#16a34a' : (claimStatus.open ? '#16a34a' : '#d97706')} />
+                    <span>Sertifikat Kehadiran</span>
+                  </div>
+
+                  {/* Kondisi 1: User Sudah Memiliki Sertifikat */}
+                  {userCert ? (
+                    <div>
+                      <div className="event-cert-verified-box">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 600 }}>
+                          <ShieldCheck size={16} color="#16a34a" style={{ flexShrink: 0 }} />
+                          <span>Terverifikasi &amp; Tersimpan di Akun</span>
+                        </div>
+                        <div style={{ fontSize: '0.76rem', color: '#475569', marginTop: '0.3rem', wordBreak: 'break-all' }}>
+                          No: <strong>{userCert.certificateNumber || userCert.certificate_number}</strong>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn event-sidebar-btn"
+                        onClick={() => downloadCertificatePDF(userCert)}
+                        style={{
+                          background: '#16a34a',
+                          color: 'white',
+                          border: 'none',
+                        }}
+                      >
+                        <Download size={17} /> Unduh Sertifikat (PDF)
+                      </button>
+                    </div>
+                  ) : (
+                    /* Kondisi 2: Belum Klaim */
+                    <div>
+                      <p className="event-sidebar-box__desc" style={{ color: '#475569' }}>
+                        Dapatkan sertifikat resmi dengan memasukkan token yang diumumkan panitia di ruang Zoom (15 menit sebelum acara usai).
+                      </p>
+
+                      {/* Jika Klaim Belum Buka */}
+                      {!claimStatus.open ? (
+                        <div style={{
+                          background: '#fef3c7',
+                          border: '1px solid #fde047',
+                          borderRadius: '0.55rem',
+                          padding: '0.7rem 0.8rem',
+                          fontSize: '0.78rem',
+                          color: '#92400e',
+                          display: 'flex',
+                          alignItems: 'flex-start',
+                          gap: '0.45rem',
+                          lineHeight: 1.45
+                        }}>
+                          <Clock size={16} style={{ flexShrink: 0, marginTop: '0.1rem' }} />
+                          <div>
+                            <strong>Klaim Belum Dibuka</strong>
+                            <div style={{ marginTop: '0.15rem' }}>
+                              {claimStatus.msg || 'Tombol klaim akan aktif otomatis 15 menit sebelum acara Zoom berakhir.'}
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        /* Jika Klaim Sedang Buka */
+                        <div>
+                          {!user ? (
+                            <button
+                              type="button"
+                              className="btn btn-primary event-sidebar-btn"
+                              onClick={() => navigate('/login')}
+                            >
+                              Masuk untuk Klaim Sertifikat
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn event-sidebar-btn"
+                              onClick={() => setShowClaimModal(true)}
+                              style={{
+                                background: 'linear-gradient(135deg, #16a34a, #15803d)',
+                                color: 'white',
+                                border: 'none',
+                                boxShadow: '0 4px 12px rgba(22, 163, 74, 0.25)'
+                              }}
+                            >
+                              <Sparkles size={17} /> Klaim &amp; Unduh Sertifikat
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* ── BAGIKAN KEGIATAN ── */}
+                <button
+                  type="button"
+                  className="btn btn-outline event-sidebar-btn event-sidebar-share-btn"
+                  onClick={() => { 
+                    navigator.clipboard.writeText(window.location.href); 
+                    showToast({ message: 'Tautan kegiatan berhasil disalin ke clipboard!', type: 'info' }); 
+                  }}
+                >
+                  <Share2 size={16} /> Salin Tautan Kegiatan
+                </button>
+              </div>
             </div>
           </aside>
         </div>

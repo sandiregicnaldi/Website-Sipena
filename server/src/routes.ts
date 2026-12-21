@@ -27,6 +27,7 @@ router.post("/projects", requirePJOrAdmin, ProjectController.create);
 router.get("/projects/archived", requirePJOrAdmin, ProjectController.getArchived);
 router.get("/projects/trash", requirePJOrAdmin, ProjectController.getTrash);
 router.post("/projects/:id/duplicate", requirePJOrAdmin, ProjectController.duplicate);
+router.get("/projects/:id/author-region", requirePJOrAdmin, ProjectController.getAuthorRegion);
 router.get("/projects/:id", requirePJOrAdmin, ProjectController.getOne);
 router.patch("/projects/:id/restore", requirePJOrAdmin, ProjectController.restore);
 router.delete("/projects/:id/hard-delete", requireAdmin, ProjectController.hardDelete);
@@ -165,11 +166,16 @@ router.post("/sipena/events", requirePJOrAdmin, SipenaEventsController.create);
 router.patch("/sipena/events/:id", requirePJOrAdmin, SipenaEventsController.update);
 router.delete("/sipena/events/:id", requirePJOrAdmin, SipenaEventsController.delete);
 
-// Penulis (Authors)
+// Penulis (Authors) & Klaim Karya Buku
 router.get("/sipena/authors", SipenaAuthorsController.getAll); // Public access
+router.get("/sipena/authors/me/book-claims", requireAuth, SipenaAuthorsController.getMyBookClaims);
+router.post("/sipena/authors/me/book-claims", requireAuth, SipenaAuthorsController.claimBook);
+router.delete("/sipena/authors/me/book-claims/:bookId", requireAuth, SipenaAuthorsController.removeMyBookClaim);
 router.get("/sipena/authors/:id", SipenaAuthorsController.getOne); // Public access
 router.post("/sipena/author-request", requireAuth, SipenaAuthorsController.submitRequest); // User submits verification
 router.patch("/sipena/author-profile", requireAuth, SipenaAuthorsController.updateAuthorProfile); // Author updates profile
+router.get("/sipena/admin/book-claims", requirePJOrAdmin, SipenaAuthorsController.getAdminBookClaims);
+router.patch("/sipena/admin/book-claims/:id", requirePJOrAdmin, SipenaAuthorsController.reviewBookClaim);
 
 export default router;
 

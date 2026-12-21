@@ -91,9 +91,14 @@ export const SipenaAPI = {
     getContent: (key) => api.get(`/sipena/content/${key}`).then(res => res.data?.data),
     saveContent: (key, value) => api.put(`/sipena/content/${key}`, { value }).then(res => res.data),
 
-    // Authors
+    // Authors & Book Claims
     getAuthors: (params) => api.get('/sipena/authors', { params }).then(res => res.data),
     getAuthorById: (id) => api.get(`/sipena/authors/${id}`).then(res => res.data),
     submitAuthorRequest: (data) => api.post('/sipena/author-request', data).then(res => res.data),
     updateAuthorProfile: (data) => api.patch('/sipena/author-profile', data).then(res => res.data),
+    getMyBookClaims: () => api.get('/sipena/authors/me/book-claims').then(res => res.data),
+    claimBook: (bookId, notes = '') => api.post('/sipena/authors/me/book-claims', { bookId, notes }).then(res => res.data),
+    removeMyBookClaim: (bookId) => api.delete(`/sipena/authors/me/book-claims/${bookId}`).then(res => res.data),
+    getAdminBookClaims: (status = 'all') => api.get('/sipena/admin/book-claims', { params: { status } }).then(res => res.data),
+    reviewBookClaim: (id, status, notes = '') => api.patch(`/sipena/admin/book-claims/${id}`, { status, notes }).then(res => res.data),
 };

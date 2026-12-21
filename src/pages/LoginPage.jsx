@@ -331,7 +331,7 @@ const LoginPage = () => {
     if (!form.email.trim() || !form.password.trim()) return;
 
     if (!captchaData.isComplete || !captchaData.answer) {
-      setCaptchaError('Silakan ketik jawaban angka captcha.');
+      setCaptchaError('Silakan ketik kode CAPTCHA terlebih dahulu.');
       return;
     }
 
@@ -369,7 +369,7 @@ const LoginPage = () => {
 
       // 1. Tangani kesalahan CAPTCHA secara spesifik (jangan tampilkan modal email verification!)
       if (err.isCaptchaError || (err.requiresCaptcha && !err.requiresVerification && !err.code)) {
-        setCaptchaError(errMsg || 'Jawaban angka CAPTCHA belum tepat. Silakan hitung ulang.');
+        setCaptchaError(errMsg || 'Kode CAPTCHA belum tepat. Silakan periksa kembali.');
         setLoginError('');
         return;
       }
@@ -487,9 +487,17 @@ const LoginPage = () => {
         redirectAfter(resolved);
       }
     } catch (err) {
+      let friendlyMsg = err?.message || 'Terjadi kesalahan saat memproses pendaftaran. Silakan periksa kelengkapan data Anda.';
+      if (err?.code === 'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL' || err?.code === 'USER_ALREADY_EXISTS' || /already exists/i.test(friendlyMsg)) {
+        friendlyMsg = 'Email ini sudah terdaftar di sistem. Silakan gunakan alamat email lain atau masuk menggunakan akun yang sudah ada.';
+      } else if (err?.code === 'PASSWORD_TOO_SHORT' || /too short/i.test(friendlyMsg)) {
+        friendlyMsg = 'Kata sandi terlalu pendek. Gunakan minimal 8 karakter.';
+      } else if (err?.code === 'INVALID_EMAIL') {
+        friendlyMsg = 'Format alamat email tidak valid. Silakan periksa kembali.';
+      }
       showAlert({
         title: 'Pendaftaran Gagal',
-        message: err.message || 'Terjadi kesalahan saat memproses pendaftaran. Silakan periksa kelengkapan data Anda.',
+        message: friendlyMsg,
         type: 'error'
       });
     } finally {
@@ -516,7 +524,7 @@ const LoginPage = () => {
     setLoginError('');
     try {
       const backendBase = (import.meta.env.VITE_BACKEND_URL || '').replace(/\/+$/, '');
-      await fetch(`${backendBase}/api/auth/forget-password`, {
+      await fetch(`${backendBase}/api/auth/request-password-reset`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',

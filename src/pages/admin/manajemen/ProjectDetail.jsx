@@ -6,6 +6,7 @@ import { api } from '../../../services/api'
 import { useDialog } from '../../../context/DialogContext'
 import Toast from '../../../components/Toast'
 import ImageCropModal from '../../../components/ImageCropModal'
+import InlineNipGenerator from '../../../components/InlineNipGenerator'
 
 export default function ProjectDetail() {
     const { id } = useParams()
@@ -459,7 +460,12 @@ export default function ProjectDetail() {
     const isStageSampul = isTerbitan && activeStageLabelNorm.includes('sampul')
     const isStageIsbn = isTerbitan && (activeStageLabelNorm.includes('isbn') && !activeStageLabelNorm.includes('dummy'))
     const isStageDummyFinal = isTerbitan && activeStageLabelNorm.includes('dummy final')
-    const isStageUploadSipena = isTerbitan && (activeStageLabelNorm.includes('sipena') || activeStageLabelNorm.includes('unggah ke sipena'))
+    const isStageUploadSipena = isTerbitan && (
+        activeStageLabelNorm.includes('unggah ke sipena') ||
+        activeStageLabelNorm.includes('upload ke sipena') ||
+        activeStageLabelNorm.includes('unggah sipena') ||
+        activeStageLabelNorm.includes('input ke sipena')
+    )
 
     // Aggregated publishing data from previous stages for Tahap 11
     const stageNip = stages.find(s => {
@@ -553,7 +559,7 @@ export default function ProjectDetail() {
             if (normLabel.includes('dummy final')) {
                 return isDone('penerbitan isbn')
             }
-            if (normLabel.includes('unggah ke sipena') || normLabel.includes('sipena')) {
+            if (normLabel.includes('unggah ke sipena') || normLabel.includes('upload ke sipena') || normLabel.includes('unggah sipena')) {
                 return isDone('penerbitan isbn') && isDone('kendali kualitas')
             }
             if (normLabel.includes('surat keterangan terbit')) {
@@ -630,7 +636,7 @@ export default function ProjectDetail() {
         if (l.includes('penyuntingan naskah terjemahan')) return 7
         if (l.includes('penerbitan isbn') || l.includes('isbn')) return 3
         if (l.includes('kendali kualitas')) return 2
-        if (l.includes('kelengkapan naskah') || l.includes('surat penerimaan') || l.includes('nip') || l.includes('nomor induk') || l.includes('dummy') || l.includes('sipena') || l.includes('keterangan terbit') || l.includes('serah terima')) return 1
+        if (l.includes('kelengkapan naskah') || l.includes('surat penerimaan') || l.includes('nip') || l.includes('nomor induk') || l.includes('dummy') || l.includes('unggah ke sipena') || l.includes('unggah sipena') || l.includes('keterangan terbit') || l.includes('serah terima')) return 1
         return 2
     }
 
@@ -2490,8 +2496,23 @@ export default function ProjectDetail() {
                                     </div>
                                     
                                     <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.85rem', lineHeight: '1.4' }}>
-                                        Masukkan Nomor Induk Penerbitan setelah digenerasi dan Tahun Terbit buku. Data ini akan otomatis diteruskan ke Dasbor Katalog SiPena pada Tahap Unggah.
+                                        Gunakan <strong>Generator NIP Terintegrasi</strong> di bawah untuk membuat NIP otomatis (judul &amp; wilayah diambil dari proyek/profil penulis) atau masukkan manual. Data ini akan otomatis diteruskan ke Dasbor Katalog SiPena pada Tahap Unggah.
                                     </p>
+
+                                    <InlineNipGenerator
+                                        project={project}
+                                        existingNip={nipInput || activeStage.metadata?.nip || ''}
+                                        disabled={!canEditStageAsset}
+                                        onGenerated={async ({ nip, publishYear, barcode }) => {
+                                            setNipInput(nip)
+                                            setPublishYearInput(String(publishYear))
+                                            await handleSaveMetadata({
+                                                nip,
+                                                publishYear: Number(publishYear) || new Date().getFullYear(),
+                                                ...(barcode ? { nipBarcode: barcode } : {}),
+                                            }, 'NIP berhasil digenerate & otomatis tersimpan ke tahapan!')
+                                        }}
+                                    />
 
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem', marginBottom: '0.85rem' }}>
                                         <div>
@@ -2670,8 +2691,23 @@ export default function ProjectDetail() {
                                     </div>
 
                                     <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.85rem', lineHeight: '1.4' }}>
-                                        Inputkan nomor ISBN yang diterbitkan oleh Perpusnas. <em>Isi dengan tanda '-' jika buku tanpa ISBN.</em>
+                                        Inputkan nomor ISBN yang diterbitkan oleh Perpusnas. <em>Isi kedua kolom dengan tanda '-' jika buku tidak memerlukan ISBN (poin tahap otomatis 0).</em>
                                     </p>
+
+                                    {(isbnCetakInput.trim() === '-' && isbnDigitalInput.trim() === '-') && (
+                                        <div style={{
+                                            background: '#fffbeb',
+                                            border: '1px solid #fcd34d',
+                                            color: '#92400e',
+                                            borderRadius: '0.5rem',
+                                            padding: '0.5rem 0.75rem',
+                                            fontSize: '0.75rem',
+                                            fontWeight: 600,
+                                            marginBottom: '0.85rem',
+                                        }}>
+                                            ℹ️ Kedua kolom ISBN diisi "-" (tanpa ISBN) — poin tahap Penerbitan ISBN otomatis menjadi <strong>0 Poin</strong>.
+                                        </div>
+                                    )}
 
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem', marginBottom: '0.85rem' }}>
                                         <div>
@@ -2722,14 +2758,17 @@ export default function ProjectDetail() {
                                                 type="button"
                                                 className="btn btn-primary btn-sm"
                                                 onClick={() => {
+                                                    const cetakVal = isbnCetakInput.trim() || '-'
+                                                    const digitalVal = isbnDigitalInput.trim() || '-'
                                                     if (!isbnCetakInput.trim() && !isbnDigitalInput.trim()) {
                                                         showToast('Mohon isi minimal salah satu kolom ISBN atau tanda "-"', 'error')
                                                         return
                                                     }
+                                                    const isNoIsbn = cetakVal === '-' && digitalVal === '-'
                                                     handleSaveMetadata({
-                                                        isbnCetak: isbnCetakInput.trim() || '-',
-                                                        isbnDigital: isbnDigitalInput.trim() || '-'
-                                                    }, 'Data ISBN berhasil disimpan!')
+                                                        isbnCetak: cetakVal,
+                                                        isbnDigital: digitalVal
+                                                    }, isNoIsbn ? 'Data tanpa ISBN (-) disimpan — poin tahap otomatis menjadi 0 Poin.' : 'Data ISBN berhasil disimpan!')
                                                 }}
                                                 style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.75rem' }}
                                             >
