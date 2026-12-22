@@ -4,7 +4,7 @@ import fs from "fs";
 import path from "path";
 import { db } from "../db";
 import { appSettings, books, bookAuthors, manuscripts, events, eventParticipants, bookRatings, bookDownloads, bookReads, users, notifications, sessions, projects, stages } from "../db/schema";
-import { eq, and, sql, desc, ilike, or, count, inArray } from "drizzle-orm";
+import { eq, and, sql, desc, asc, ilike, or, count, inArray, notInArray } from "drizzle-orm";
 import { writeAuditLog } from "../services/logService";
 import { ProjectService } from "../services/projectService";
 
@@ -433,39 +433,104 @@ export const SipenaBooksController = {
             const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 12;
             const search = (req.query.search as string || "").trim();
             const category = (req.query.category as string || "").trim();
+            const yearParam = (req.query.year as string || "").trim();
+            const sortParam = (req.query.sort as string || "terbaru").trim().toLowerCase();
 
             const conditions: any[] = [];
             if (search) {
-                conditions.push(or(
+                const searchClauses: any[] = [
                     ilike(books.title, `%${search}%`),
-                    ilike(books.authorName, `%${search}%`)
-                ));
+                    ilike(books.authorName, `%${search}%`),
+                    ilike(books.category, `%${search}%`),
+                    ilike(books.isbn, `%${search}%`),
+                    ilike(books.isbnDigital, `%${search}%`),
+                    ilike(books.nip, `%${search}%`),
+                ];
+                if (/^\d{4}$/.test(search)) {
+                    searchClauses.push(eq(books.year, parseInt(search, 10)));
+                }
+                conditions.push(or(...searchClauses));
             }
-            if (category) {
+            if (category && category !== 'Semua') {
                 conditions.push(eq(books.category, category));
+            }
+            if (yearParam && yearParam !== 'ALL' && /^\d{4}$/.test(yearParam)) {
+                conditions.push(eq(books.year, parseInt(yearParam, 10)));
             }
 
             const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+            const orderByFn = (b: any) => {
+                if (sortParam === 'terpopuler') return [desc(b.readCount), desc(b.downloadCount), desc(b.createdAt)];
+                if (sortParam === 'terbanyak_unduh') return [desc(b.downloadCount), desc(b.createdAt)];
+                if (sortParam === 'judul') return [asc(b.title)];
+                if (sortParam === 'tahun_terbaru') return [desc(b.year), desc(b.createdAt)];
+                return [desc(b.createdAt)];
+            };
 
             // If pagination is requested (page is specified)
             if (page) {
                 const offset = (page - 1) * limit;
 
-                const [totalResult] = await db
-                    .select({ totalCount: count() })
-                    .from(books)
-                    .where(whereClause);
-                
+                const [[totalResult], items, yearsRows] = await Promise.all([
+                    db.select({ totalCount: count() }).from(books).where(whereClause),
+                    db.query.books.findMany({
+                        where: whereClause,
+                        orderBy: orderByFn,
+                        limit,
+                        offset,
+                        with: { author: true }
+                    }),
+                    db.selectDistinct({ year: books.year })
+                        .from(books)
+                        .where(sql`${books.year} IS NOT NULL`)
+                        .orderBy(desc(books.year)),
+                ]);
+
                 const total = totalResult?.totalCount || 0;
                 const totalPages = Math.ceil(total / limit);
+                const availableYears = yearsRows.map(r => r.year).filter((y): y is number => typeof y === 'number');
 
-                const items = await db.query.books.findMany({
-                    where: whereClause,
-                    orderBy: (b, { desc }) => [desc(b.createdAt)],
-                    limit,
-                    offset,
-                    with: { author: true }
-                });
+                // Pencocokan Buku Serupa / Jenis yang Sama berbasis indeks metadata kategori
+                let similarBooks: any[] = [];
+                let similarMeta: { primaryCategory: string; categories: string[]; totalSimilar: number } | null = null;
+
+                if (search && items.length > 0) {
+                    const catFreq = new Map<string, number>();
+                    for (const item of items) {
+                        if (item.category) {
+                            catFreq.set(item.category, (catFreq.get(item.category) || 0) + 1);
+                        }
+                    }
+                    const sortedCats = Array.from(catFreq.entries())
+                        .sort((a, b) => b[1] - a[1])
+                        .map(([cat]) => cat);
+
+                    if (sortedCats.length > 0) {
+                        const primaryCategory = sortedCats[0];
+                        const excludeIds = items.map(i => i.id);
+                        const similarWhere = and(
+                            eq(books.category, primaryCategory),
+                            excludeIds.length > 0 ? notInArray(books.id, excludeIds) : undefined
+                        );
+
+                        const [simItems, [simCountRow]] = await Promise.all([
+                            db.query.books.findMany({
+                                where: similarWhere,
+                                orderBy: (b) => [desc(b.year), desc(b.createdAt)],
+                                limit: 8,
+                            }),
+                            db.select({ cnt: count() }).from(books).where(similarWhere),
+                        ]);
+
+                        similarBooks = simItems;
+                        similarMeta = {
+                            primaryCategory,
+                            categories: sortedCats.slice(0, 3),
+                            totalSimilar: Number(simCountRow?.cnt || simItems.length),
+                        };
+                    }
+                }
 
                 return res.json({
                     data: items,
@@ -474,14 +539,17 @@ export const SipenaBooksController = {
                         page,
                         limit,
                         totalPages
-                    }
+                    },
+                    availableYears,
+                    similarBooks,
+                    similarMeta,
                 });
             }
 
             // Fallback for non-paginated requests (e.g. AdminKatalog)
             const allBooks = await db.query.books.findMany({
                 where: whereClause,
-                orderBy: (b, { desc }) => [desc(b.createdAt)],
+                orderBy: orderByFn,
                 limit: req.query.limit ? limit : undefined,
                 with: { author: true }
             });
@@ -616,6 +684,7 @@ export const SipenaBooksController = {
                     author_id AS "authorId",
                     author_name AS "authorName",
                     category,
+                    year,
                     cover_url AS "coverUrl",
                     file_url AS "fileUrl",
                     rating_avg AS "ratingAvg",

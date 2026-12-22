@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Routes, Route, NavLink } from 'react-router-dom';
 import './AdminLayout.css';
-import { Eye, Check, X, Trash2, Power, Pencil, CheckCircle, AlertTriangle, FileText, PenTool, Users, ArrowUpCircle, ArrowDownCircle, RefreshCw, UserPlus } from 'lucide-react';
+import { Eye, Check, X, Trash2, Power, Pencil, CheckCircle, AlertTriangle, FileText, PenTool, Users, ArrowUpCircle, ArrowDownCircle, RefreshCw, UserPlus, FileDown, RotateCcw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useDialog } from '../../context/DialogContext';
 import { api } from '../../services/api';
@@ -417,6 +417,8 @@ const UserTable = ({ type, title, users, reloadUsers, loading }) => {
   const { isSuperAdmin } = useAuth();
   const { showConfirm, showToast: triggerToast } = useDialog();
   const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [toast, setToast] = useState(null);
@@ -426,7 +428,12 @@ const UserTable = ({ type, title, users, reloadUsers, loading }) => {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, type]);
+  }, [search, roleFilter, statusFilter, type]);
+
+  useEffect(() => {
+    setRoleFilter('ALL');
+    setStatusFilter('ALL');
+  }, [type]);
 
   const showToast = (msg, t = 'success') => { 
     setToast({ msg, type: t }); 
@@ -434,10 +441,68 @@ const UserTable = ({ type, title, users, reloadUsers, loading }) => {
   };
 
   const data = users[type] || [];
-  const filtered = data.filter(u =>
-    u.nama.toLowerCase().includes(search.toLowerCase()) ||
-    u.email.toLowerCase().includes(search.toLowerCase())
-  );
+  const hasActiveFilter = Boolean(search.trim() || roleFilter !== 'ALL' || statusFilter !== 'ALL');
+
+  const filtered = data.filter(u => {
+    const q = search.trim().toLowerCase();
+    if (q) {
+      const matchText =
+        (u.nama || '').toLowerCase().includes(q) ||
+        (u.email || '').toLowerCase().includes(q) ||
+        (u.instansi || '').toLowerCase().includes(q) ||
+        (u.kota || '').toLowerCase().includes(q) ||
+        (u.provinsi || '').toLowerCase().includes(q);
+      if (!matchText) return false;
+    }
+    if (statusFilter !== 'ALL' && u.statusAkun !== statusFilter) return false;
+    if (roleFilter !== 'ALL') {
+      if (type === 'pengunjung') {
+        if (roleFilter === 'penulis' && !u.isVerifiedAuthor) return false;
+        if (roleFilter === 'calon_penulis' && !(u.pengajuanPenulis && !u.isVerifiedAuthor)) return false;
+        if (roleFilter === 'pengunjung' && (u.isVerifiedAuthor || u.pengajuanPenulis)) return false;
+      } else {
+        if (roleFilter === 'admin' && u.role !== 'admin') return false;
+        if (roleFilter === 'reviewer' && !(u.role !== 'admin' && (u.isReviewer || u.role === 'reviewer'))) return false;
+        if (roleFilter === 'personil' && (u.role === 'admin' || u.isReviewer || u.role === 'reviewer')) return false;
+      }
+    }
+    return true;
+  });
+
+  const handleExportCSV = () => {
+    if (filtered.length === 0) {
+      showToast('Tidak ada data untuk diunduh.', 'error');
+      return;
+    }
+    const escapeCell = (val) => `"${String(val ?? '').replace(/\r?\n/g, ' ').replace(/"/g, '""')}"`;
+    const isPublicUser = type === 'pengunjung';
+    const headers = isPublicUser
+      ? ['No', 'Nama', 'Email', 'Peran', 'Status Akun', 'Instansi', 'Pekerjaan', 'Kota', 'Provinsi', 'Tanggal Bergabung']
+      : ['No', 'Nama', 'Email', 'Peran', 'Status Akun', 'Instansi', 'Pekerjaan', 'Tanggal Bergabung'];
+
+    const rows = filtered.map((u, idx) => {
+      const roleLabel = isPublicUser
+        ? (u.isVerifiedAuthor ? 'Penulis' : (u.pengajuanPenulis ? 'Mengajukan Penulis' : 'Pengunjung'))
+        : (u.role === 'admin' ? 'Super Admin' : ((u.isReviewer || u.role === 'reviewer') ? 'Reviewer / QC' : 'Personil Redaksi'));
+      return isPublicUser
+        ? [idx + 1, u.nama, u.email, roleLabel, u.statusAkun, u.instansi, u.pekerjaan, u.kota, u.provinsi, u.bergabung]
+        : [idx + 1, u.nama, u.email, roleLabel, u.statusAkun, u.instansi, u.pekerjaan, u.bergabung];
+    });
+
+    const csvContent = [headers, ...rows].map(r => r.map(escapeCell).join(',')).join('\n');
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const filePrefix = isPublicUser ? 'Daftar_Pengguna_SiPena' : 'Daftar_Pegawai_SiPena';
+    link.href = url;
+    link.setAttribute('download', `${filePrefix}_${dateStamp}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast(`Berhasil mengunduh ${filtered.length} data ${isPublicUser ? 'pengguna' : 'pegawai'} ke CSV.`);
+  };
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(Math.max(1, currentPage), totalPages);
@@ -617,24 +682,79 @@ const UserTable = ({ type, title, users, reloadUsers, loading }) => {
         </div>
       )}
       <div className="admin-card">
-        <div className="admin-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
-          <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
+        <div className="admin-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.65rem' }}>
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap', flex: '1 1 420px' }}>
             <input
-              type="text" placeholder="Cari nama atau email..."
+              type="text" placeholder="Cari nama, email, instansi..."
               value={search} onChange={e => setSearch(e.target.value)}
-              style={{ padding: '0.45rem 0.75rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', fontSize: '0.875rem', width: '260px', background: 'var(--bg-primary)', color: 'var(--text-primary)' }}
+              style={{ padding: '0.45rem 0.75rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', fontSize: '0.85rem', width: '230px', maxWidth: '100%', background: 'var(--bg-primary)', color: 'var(--text-primary)' }}
             />
-            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Total: <strong>{filtered.length}</strong> pengguna</span>
-          </div>
-          {type === 'pegawai' && isSuperAdmin && (
-            <button
-              onClick={() => setShowCreateModal(true)}
-              className="btn btn-primary"
-              style={{ padding: '0.45rem 1rem', fontSize: '0.875rem', display: 'flex', alignItems: 'center', gap: '0.4rem', borderRadius: 'var(--radius-md)' }}
+            <select
+              value={roleFilter}
+              onChange={e => setRoleFilter(e.target.value)}
+              aria-label="Filter peran"
+              style={{ padding: '0.45rem 0.7rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', fontSize: '0.84rem', background: '#fff', color: 'var(--text-primary)', cursor: 'pointer' }}
             >
-              <UserPlus size={16} /> Tambah Pegawai Baru
+              <option value="ALL">Semua Peran</option>
+              {type === 'pengunjung' ? (
+                <>
+                  <option value="pengunjung">Pengunjung</option>
+                  <option value="penulis">Penulis Terverifikasi</option>
+                  <option value="calon_penulis">Mengajukan Penulis</option>
+                </>
+              ) : (
+                <>
+                  <option value="admin">Super Admin</option>
+                  <option value="reviewer">Reviewer / QC</option>
+                  <option value="personil">Personil Redaksi</option>
+                </>
+              )}
+            </select>
+            <select
+              value={statusFilter}
+              onChange={e => setStatusFilter(e.target.value)}
+              aria-label="Filter status akun"
+              style={{ padding: '0.45rem 0.7rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', fontSize: '0.84rem', background: '#fff', color: 'var(--text-primary)', cursor: 'pointer' }}
+            >
+              <option value="ALL">Semua Status</option>
+              <option value="Aktif">Aktif</option>
+              <option value="Menunggu">Menunggu</option>
+              <option value="Nonaktif">Nonaktif</option>
+            </select>
+            {hasActiveFilter && (
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => { setSearch(''); setRoleFilter('ALL'); setStatusFilter('ALL'); }}
+                style={{ padding: '0.42rem 0.65rem', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+              >
+                <RotateCcw size={13} /> Reset
+              </button>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+              Total: <strong>{filtered.length}</strong>{hasActiveFilter ? ` / ${data.length}` : ''} {type === 'pengunjung' ? 'pengguna' : 'pegawai'}
+            </span>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={handleExportCSV}
+              disabled={filtered.length === 0}
+              style={{ padding: '0.45rem 0.85rem', fontSize: '0.84rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: '#047857', borderColor: '#a7f3d0', background: '#ecfdf5', fontWeight: 600 }}
+            >
+              <FileDown size={15} /> Unduh CSV
             </button>
-          )}
+            {type === 'pegawai' && isSuperAdmin && (
+              <button
+                onClick={() => setShowCreateModal(true)}
+                className="btn btn-primary"
+                style={{ padding: '0.45rem 1rem', fontSize: '0.85rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem', borderRadius: 'var(--radius-md)' }}
+              >
+                <UserPlus size={15} /> Tambah Pegawai Baru
+              </button>
+            )}
+          </div>
         </div>
         <div className="admin-table-wrap">
           <table className="admin-table">
@@ -642,14 +762,15 @@ const UserTable = ({ type, title, users, reloadUsers, loading }) => {
               <tr>
                 {type === 'pengunjung' ? (
                   <>
+                    <th style={{ width: '48px', textAlign: 'center' }}>No</th>
                     <th>Kontak Pengguna</th>
-                    <th>Instansi & Domisili</th>
+                    <th>Instansi &amp; Domisili</th>
                     <th>Role / Akun</th>
                     <th>Aksi</th>
                   </>
                 ) : (
                   <>
-                    <th>#</th>
+                    <th style={{ width: '48px', textAlign: 'center' }}>No</th>
                     <th>Nama</th>
                     <th>Email</th>
                     <th>Instansi</th>
@@ -662,11 +783,14 @@ const UserTable = ({ type, title, users, reloadUsers, loading }) => {
             </thead>
             <tbody>
               {filtered.length === 0
-                ? <tr><td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-tertiary)', padding: '2rem' }}>Tidak ada data.</td></tr>
+                ? <tr><td colSpan={type === 'pengunjung' ? 5 : 7} style={{ textAlign: 'center', color: 'var(--text-tertiary)', padding: '2rem' }}>Tidak ada data.</td></tr>
                 : paginatedUsers.map((u, i) => (
                   <tr key={`${u.id}-${u.email}`}>
                     {type === 'pengunjung' ? (
                       <>
+                        <td style={{ textAlign: 'center', color: 'var(--text-tertiary)', fontWeight: 600, fontSize: '0.82rem' }}>
+                          {(safePage - 1) * pageSize + i + 1}
+                        </td>
                         <td>
                           <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.2rem' }}>{u.nama}</div>
                           <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>{u.email}</div>
@@ -769,7 +893,7 @@ const UserTable = ({ type, title, users, reloadUsers, loading }) => {
                       </>
                     ) : (
                       <>
-                        <td style={{ color: 'var(--text-tertiary)' }}>{(safePage - 1) * pageSize + i + 1}</td>
+                        <td style={{ textAlign: 'center', color: 'var(--text-tertiary)', fontWeight: 600, fontSize: '0.82rem' }}>{(safePage - 1) * pageSize + i + 1}</td>
                         <td style={{ fontWeight: 600 }}>{u.nama}</td>
                         <td style={{ fontSize: '0.82rem' }}>{u.email}</td>
                         <td>{u.instansi}</td>

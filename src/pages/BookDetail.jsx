@@ -619,7 +619,11 @@ const BookDetail = () => {
         {/* Real Related Books from PostgreSQL */}
         {relatedBooks.length > 0 && (
           <div className="related-books-section" style={{ marginTop: '4rem' }}>
-            <BookSection title="Buku Terkait" books={relatedBooks} showDownloads={false} />
+            <BookSection
+              title={book.category ? `Buku Serupa / Jenis yang Sama (${book.category})` : 'Buku Serupa / Jenis yang Sama'}
+              books={relatedBooks}
+              showDownloads={false}
+            />
           </div>
         )}
 

@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import './AdminLayout.css';
-import { ExternalLink, Image as ImageIcon, FileText, Edit, Trash2, Eye, CheckCircle, BookOpen, UserCheck, XCircle } from 'lucide-react';
+import { ExternalLink, Image as ImageIcon, FileText, Edit, Trash2, Eye, CheckCircle, BookOpen, UserCheck, XCircle, FileDown, RotateCcw } from 'lucide-react';
 import AdminPagination from '../../components/AdminPagination';
 import ImageCropModal from '../../components/ImageCropModal';
 
@@ -499,6 +499,8 @@ const AdminKatalog = () => {
   const [books, setBooks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [filterKategori, setFilterKategori] = useState('ALL');
+  const [filterTahun, setFilterTahun] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [modal, setModal] = useState(null);
@@ -506,7 +508,7 @@ const AdminKatalog = () => {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search]);
+  }, [search, filterKategori, filterTahun]);
 
   const showToast = (msg) => {
     setToast(msg);
@@ -618,13 +620,82 @@ const AdminKatalog = () => {
     }
   }, []);
 
-  const filtered = books.filter(b =>
-    b.judul.toLowerCase().includes(search.toLowerCase()) ||
-    b.penulis.toLowerCase().includes(search.toLowerCase()) ||
-    (b.kategori && b.kategori.toLowerCase().includes(search.toLowerCase())) ||
-    (b.nip && b.nip.toLowerCase().includes(search.toLowerCase())) ||
-    (b.editor && b.editor.toLowerCase().includes(search.toLowerCase()))
-  );
+  const availableCategories = Array.from(
+    new Set(books.map(b => b.kategori).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b, 'id'));
+
+  const availableYears = Array.from(
+    new Set(books.map(b => b.tahun).filter(Boolean))
+  ).sort((a, b) => Number(b) - Number(a));
+
+  const hasActiveFilter = Boolean(search.trim() || filterKategori !== 'ALL' || filterTahun !== 'ALL');
+
+  const filtered = books.filter(b => {
+    if (filterKategori !== 'ALL' && b.kategori !== filterKategori) return false;
+    if (filterTahun !== 'ALL' && String(b.tahun) !== String(filterTahun)) return false;
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      b.judul.toLowerCase().includes(q) ||
+      b.penulis.toLowerCase().includes(q) ||
+      (b.kategori && b.kategori.toLowerCase().includes(q)) ||
+      (b.nip && b.nip.toLowerCase().includes(q)) ||
+      (b.isbnCetak && b.isbnCetak.toLowerCase().includes(q)) ||
+      (b.isbnDigital && b.isbnDigital.toLowerCase().includes(q)) ||
+      (b.editor && b.editor.toLowerCase().includes(q))
+    );
+  });
+
+  const handleExportCSV = () => {
+    if (filtered.length === 0) {
+      showToast('Tidak ada data buku untuk diunduh.');
+      return;
+    }
+    const escapeCell = (val) => {
+      const str = String(val ?? '').replace(/\r?\n/g, ' ').replace(/"/g, '""');
+      return `"${str}"`;
+    };
+    const headers = [
+      'No', 'Judul', 'Penulis', 'Kategori', 'Tahun Terbit',
+      'NIP', 'ISBN Cetak', 'ISBN Digital',
+      'Editor', 'Desain Sampul', 'Penata Letak',
+      'Dibaca', 'Unduh', 'Rating', 'Jumlah Ulasan', 'Sinopsis'
+    ];
+    const rows = filtered.map((b, idx) => [
+      idx + 1,
+      b.judul || '-',
+      b.penulis || '-',
+      b.kategori || '-',
+      b.tahun || '-',
+      b.nip || '-',
+      b.isbnCetak || '-',
+      b.isbnDigital || '-',
+      b.editor || '-',
+      b.desainSampul || '-',
+      b.penataLetak || '-',
+      b.readCount || 0,
+      b.downloadCount || 0,
+      b.ratingAvg ? Number(b.ratingAvg).toFixed(1) : '0',
+      b.ratingCount || 0,
+      b.sinopsis || ''
+    ]);
+    const csvContent = [headers, ...rows].map(r => r.map(escapeCell).join(',')).join('\n');
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const suffixParts = [];
+    if (filterKategori !== 'ALL') suffixParts.push(filterKategori.replace(/[^a-zA-Z0-9]+/g, '_'));
+    if (filterTahun !== 'ALL') suffixParts.push(filterTahun);
+    const suffix = suffixParts.length > 0 ? `_${suffixParts.join('_')}` : '';
+    link.href = url;
+    link.setAttribute('download', `Katalog_Buku_SiPena${suffix}_${dateStamp}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast(`Berhasil mengunduh ${filtered.length} data buku ke CSV.`);
+  };
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(Math.max(1, currentPage), totalPages);
@@ -832,14 +903,60 @@ const AdminKatalog = () => {
         </div>
       ) : (
       <div className="admin-card">
-        <div className="admin-card-header">
-          <input
-            type="text" placeholder="Cari judul, penulis, kategori, NIP..."
-            value={search} onChange={e => setSearch(e.target.value)}
-            style={{ padding: '0.45rem 0.75rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', fontSize: '0.875rem', width: '260px' }}
-          />
-          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Total: <strong>{filtered.length}</strong> buku</span>
+        <div className="admin-card-header" style={{ flexWrap: 'wrap', gap: '0.65rem' }}>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center', flex: '1 1 420px' }}>
+            <input
+              type="text" placeholder="Cari judul, penulis, NIP, ISBN, editor..."
+              value={search} onChange={e => setSearch(e.target.value)}
+              style={{ padding: '0.45rem 0.75rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', fontSize: '0.85rem', width: '240px', maxWidth: '100%' }}
+            />
+            <select
+              value={filterKategori}
+              onChange={e => setFilterKategori(e.target.value)}
+              aria-label="Filter kategori buku"
+              style={{ padding: '0.45rem 0.7rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', fontSize: '0.84rem', background: '#fff', color: 'var(--text-primary)', cursor: 'pointer' }}
+            >
+              <option value="ALL">Semua Kategori</option>
+              {availableCategories.map(cat => (
+                <option key={cat} value={cat}>{cat}</option>
+              ))}
+            </select>
+            <select
+              value={filterTahun}
+              onChange={e => setFilterTahun(e.target.value)}
+              aria-label="Filter tahun terbit"
+              style={{ padding: '0.45rem 0.7rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', fontSize: '0.84rem', background: '#fff', color: 'var(--text-primary)', cursor: 'pointer' }}
+            >
+              <option value="ALL">Semua Tahun</option>
+              {availableYears.map(yr => (
+                <option key={yr} value={String(yr)}>{yr}</option>
+              ))}
+            </select>
+            {hasActiveFilter && (
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => { setSearch(''); setFilterKategori('ALL'); setFilterTahun('ALL'); }}
+                title="Reset semua filter"
+                style={{ padding: '0.42rem 0.65rem', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+              >
+                <RotateCcw size={13} /> Reset
+              </button>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+              Total: <strong>{filtered.length}</strong>{hasActiveFilter ? ` / ${books.length}` : ''} buku
+            </span>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={handleExportCSV}
+              disabled={filtered.length === 0}
+              style={{ padding: '0.45rem 0.85rem', fontSize: '0.84rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: '#047857', borderColor: '#a7f3d0', background: '#ecfdf5', fontWeight: 600 }}
+            >
+              <FileDown size={15} /> Unduh CSV
+            </button>
             <button className="btn btn-primary" onClick={handleOpenTambah} style={{ padding: '0.45rem 1rem', fontSize: '0.875rem' }}>
               + Tambah Buku
             </button>
@@ -850,11 +967,12 @@ const AdminKatalog = () => {
           <table className="admin-table">
             <thead>
               <tr>
-                <th>Judul & Penulis</th>
+                <th style={{ width: '48px', textAlign: 'center' }}>No</th>
+                <th>Judul &amp; Penulis</th>
                 <th>Kategori</th>
                 <th>Tahun</th>
                 <th>Tim Produksi</th>
-                <th>NIP & ISBN</th>
+                <th>NIP &amp; ISBN</th>
                 <th>Statistik</th>
                 <th>Aset File</th>
                 <th>Aksi</th>
@@ -862,9 +980,12 @@ const AdminKatalog = () => {
             </thead>
             <tbody>
               {filtered.length === 0 ? (
-                <tr><td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-tertiary)', padding: '2rem' }}>Tidak ada buku yang sesuai.</td></tr>
-              ) : paginatedBooks.map(b => (
+                <tr><td colSpan="9" style={{ textAlign: 'center', color: 'var(--text-tertiary)', padding: '2rem' }}>Tidak ada buku yang sesuai.</td></tr>
+              ) : paginatedBooks.map((b, idx) => (
                 <tr key={b.id}>
+                  <td style={{ textAlign: 'center', color: 'var(--text-tertiary)', fontWeight: 600, fontSize: '0.82rem' }}>
+                    {(safePage - 1) * pageSize + idx + 1}
+                  </td>
                   <td>
                     <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
                       {b.sampul ? (

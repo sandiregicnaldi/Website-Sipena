@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import './AdminLayout.css';
-import { ExternalLink, Check, X, FileText } from 'lucide-react';
+import { ExternalLink, Check, X, FileText, FileDown, RotateCcw } from 'lucide-react';
 import { SipenaAPI } from '../../lib/api';
 import { useDialog } from '../../context/DialogContext';
 import AdminPagination from '../../components/AdminPagination';
@@ -13,12 +13,13 @@ const AdminNaskah = () => {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [yearFilter, setYearFilter] = useState('all');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, statusFilter]);
+  }, [search, statusFilter, yearFilter]);
 
   useEffect(() => {
     fetchNaskah();
@@ -96,13 +97,51 @@ const AdminNaskah = () => {
     }
   };
 
+  const availableYears = Array.from(
+    new Set(naskah.map(item => (item.tanggal && item.tanggal !== '-' ? item.tanggal.slice(0, 4) : null)).filter(Boolean))
+  ).sort((a, b) => Number(b) - Number(a));
+
+  const hasActiveFilter = Boolean(search.trim() || statusFilter !== 'all' || yearFilter !== 'all');
+
   const filtered = naskah.filter(item => {
-    const matchSearch =
-      item.judul.toLowerCase().includes(search.toLowerCase()) ||
-      item.penulis.toLowerCase().includes(search.toLowerCase());
+    const q = search.trim().toLowerCase();
+    const matchSearch = !q ||
+      item.judul.toLowerCase().includes(q) ||
+      item.penulis.toLowerCase().includes(q);
     const matchStatus = statusFilter === 'all' || item.status === statusFilter;
-    return matchSearch && matchStatus;
+    const matchYear = yearFilter === 'all' || (item.tanggal && item.tanggal.startsWith(yearFilter));
+    return matchSearch && matchStatus && matchYear;
   });
+
+  const handleExportCSV = () => {
+    if (filtered.length === 0) {
+      showToast({ message: 'Tidak ada data naskah untuk diunduh.', type: 'info' });
+      return;
+    }
+    const escapeCell = (val) => `"${String(val ?? '').replace(/\r?\n/g, ' ').replace(/"/g, '""')}"`;
+    const headers = ['No', 'Judul Naskah', 'Penulis', 'Tanggal Masuk', 'Status', 'Berkas Naskah (Drive)', 'Alasan Ditolak'];
+    const rows = filtered.map((item, idx) => [
+      idx + 1,
+      item.judul || '-',
+      item.penulis || '-',
+      item.tanggal || '-',
+      item.status || '-',
+      item.linkDrive || '-',
+      item.status === 'Ditolak' ? (item.alasan || '-') : '-'
+    ]);
+    const csvContent = [headers, ...rows].map(r => r.map(escapeCell).join(',')).join('\n');
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.setAttribute('download', `Manajemen_Naskah_SiPena_${dateStamp}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast({ message: `Berhasil mengunduh ${filtered.length} data naskah ke CSV.`, type: 'success' });
+  };
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(Math.max(1, currentPage), totalPages);
@@ -118,19 +157,20 @@ const AdminNaskah = () => {
       </div>
 
       <div className="admin-card">
-        <div className="admin-card-header" style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="admin-card-header" style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center' }}>
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
             <input
               type="text"
               placeholder="Cari judul atau penulis..."
               value={search}
               onChange={e => setSearch(e.target.value)}
-              style={{ padding: '0.45rem 0.75rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', fontSize: '0.875rem', width: '250px' }}
+              style={{ padding: '0.45rem 0.75rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', fontSize: '0.85rem', width: '240px', maxWidth: '100%' }}
             />
             <select
               value={statusFilter}
               onChange={e => setStatusFilter(e.target.value)}
-              style={{ padding: '0.45rem 0.75rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', fontSize: '0.875rem' }}
+              aria-label="Filter status naskah"
+              style={{ padding: '0.45rem 0.7rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', fontSize: '0.84rem', background: '#fff', cursor: 'pointer' }}
             >
               <option value="all">Semua Status</option>
               <option value="Menunggu">Menunggu</option>
@@ -139,10 +179,42 @@ const AdminNaskah = () => {
               <option value="Sudah Terbit">Sudah Terbit</option>
               <option value="Ditolak">Ditolak</option>
             </select>
+            <select
+              value={yearFilter}
+              onChange={e => setYearFilter(e.target.value)}
+              aria-label="Filter tahun masuk naskah"
+              style={{ padding: '0.45rem 0.7rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', fontSize: '0.84rem', background: '#fff', cursor: 'pointer' }}
+            >
+              <option value="all">Semua Tahun</option>
+              {availableYears.map(yr => (
+                <option key={yr} value={yr}>{yr}</option>
+              ))}
+            </select>
+            {hasActiveFilter && (
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => { setSearch(''); setStatusFilter('all'); setYearFilter('all'); }}
+                style={{ padding: '0.42rem 0.65rem', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
+              >
+                <RotateCcw size={13} /> Reset
+              </button>
+            )}
           </div>
-          <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-            Total: <strong>{filtered.length}</strong> naskah
-          </span>
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+              Total: <strong>{filtered.length}</strong>{hasActiveFilter ? ` / ${naskah.length}` : ''} naskah
+            </span>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={handleExportCSV}
+              disabled={filtered.length === 0}
+              style={{ padding: '0.45rem 0.85rem', fontSize: '0.84rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: '#047857', borderColor: '#a7f3d0', background: '#ecfdf5', fontWeight: 600 }}
+            >
+              <FileDown size={15} /> Unduh CSV
+            </button>
+          </div>
         </div>
 
         {loading ? (
@@ -153,34 +225,38 @@ const AdminNaskah = () => {
             <table className="admin-table">
               <thead>
                 <tr>
+                  <th style={{ width: '48px', textAlign: 'center' }}>No</th>
                   <th>Judul Naskah</th>
                   <th>Penulis</th>
                   <th>Berkas Naskah</th>
                   <th>Tanggal Masuk</th>
                   <th>Status</th>
                   <th>Alasan Ditolak</th>
-                  <th>Aksi</th>
+                  <th style={{ width: '175px' }}>Aksi</th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.length === 0 ? (
                   <tr>
-                    <td colSpan="7" style={{ textAlign: 'center', color: 'var(--text-tertiary)', padding: '2rem' }}>
+                    <td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-tertiary)', padding: '2rem' }}>
                       {naskah.length === 0 ? 'Belum ada naskah yang diajukan.' : 'Tidak ada naskah yang sesuai pencarian/filter.'}
                     </td>
                   </tr>
                 ) : (
-                  paginatedNaskah.map((item) => (
+                  paginatedNaskah.map((item, idx) => (
                     <tr key={item.id}>
+                      <td style={{ textAlign: 'center', color: 'var(--text-tertiary)', fontWeight: 600, fontSize: '0.82rem' }}>
+                        {(safePage - 1) * pageSize + idx + 1}
+                      </td>
                       <td style={{ fontWeight: 600 }}>{item.judul}</td>
                       <td>{item.penulis}</td>
                       <td>
-                        <a href={item.linkDrive} target="_blank" rel="noopener noreferrer" className="badge badge-blue" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', textDecoration: 'none' }}>
+                        <a href={item.linkDrive} target="_blank" rel="noopener noreferrer" className="badge badge-blue" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', textDecoration: 'none', whiteSpace: 'nowrap' }}>
                           <ExternalLink size={12} /> Buka Drive
                         </a>
                       </td>
-                      <td style={{ fontSize: '0.85rem' }}>{item.tanggal}</td>
-                      <td><span className={`badge ${getStatusBadge(item.status)}`}>{item.status}</span></td>
+                      <td style={{ fontSize: '0.85rem', whiteSpace: 'nowrap' }}>{item.tanggal}</td>
+                      <td><span className={`badge ${getStatusBadge(item.status)}`} style={{ whiteSpace: 'nowrap' }}>{item.status}</span></td>
                       <td style={{ fontSize: '0.85rem', color: 'var(--danger)', maxWidth: '200px' }}>
                         {item.status === 'Ditolak' ? item.alasan : '-'}
                       </td>
@@ -188,11 +264,11 @@ const AdminNaskah = () => {
                         <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
                           {item.status === 'Menunggu' && (
                             <>
-                              <button className="btn btn-primary" style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.2rem' }} onClick={() => handleApprove(item.id)}>
-                                <Check size={14} /> Setujui
+                              <button className="btn btn-primary" style={{ padding: '0.32rem 0.65rem', fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }} onClick={() => handleApprove(item.id)}>
+                                <Check size={13} /> Setujui
                               </button>
-                              <button className="btn btn-outline" style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem', color: 'var(--danger)', borderColor: 'var(--danger)', display: 'flex', alignItems: 'center', gap: '0.2rem' }} onClick={() => handleOpenReject(item.id)}>
-                                <X size={14} /> Tolak
+                              <button className="btn btn-outline" style={{ padding: '0.32rem 0.65rem', fontSize: '0.78rem', color: 'var(--danger)', borderColor: '#fca5a5', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }} onClick={() => handleOpenReject(item.id)}>
+                                <X size={13} /> Tolak
                               </button>
                             </>
                           )}
@@ -200,43 +276,41 @@ const AdminNaskah = () => {
                             <Link 
                               to={`/admin/manajemen/proyek/baru?title=${encodeURIComponent(item.judul)}&author=${encodeURIComponent(item.penulis)}&drive=${encodeURIComponent(item.linkDrive || '')}&manuscriptId=${item.id}&category=terbitan&type=reguler`} 
                               className="btn btn-outline"
-                              style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem', borderColor: 'var(--accent-color)', color: 'var(--accent-color)', display: 'flex', alignItems: 'center', gap: '0.2rem', textDecoration: 'none' }}
+                              style={{ padding: '0.32rem 0.7rem', fontSize: '0.78rem', fontWeight: 600, borderColor: '#93c5fd', background: '#eff6ff', color: '#1d4ed8', display: 'inline-flex', alignItems: 'center', gap: '0.3rem', textDecoration: 'none', whiteSpace: 'nowrap' }}
                             >
                               Buat Proyek <ExternalLink size={12} />
                             </Link>
                           )}
                           {item.status === 'Sedang Diproses' && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                              <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#1d4ed8' }}>Sedang Diproses</span>
-                              {item.projectId && (
-                                <Link 
-                                  to={`/admin/manajemen/proyek/${item.projectId}`} 
-                                  className="btn btn-outline"
-                                  style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem', borderColor: '#2563eb', color: '#2563eb', display: 'inline-flex', alignItems: 'center', gap: '0.2rem', textDecoration: 'none' }}
-                                >
-                                  Lihat Proyek <ExternalLink size={11} />
-                                </Link>
-                              )}
-                            </div>
+                            item.projectId ? (
+                              <Link 
+                                to={`/admin/manajemen/proyek/${item.projectId}`} 
+                                className="btn btn-outline"
+                                style={{ padding: '0.32rem 0.7rem', fontSize: '0.78rem', fontWeight: 600, borderColor: '#93c5fd', background: '#eff6ff', color: '#1d4ed8', display: 'inline-flex', alignItems: 'center', gap: '0.3rem', textDecoration: 'none', whiteSpace: 'nowrap' }}
+                              >
+                                Lihat Proyek <ExternalLink size={12} />
+                              </Link>
+                            ) : (
+                              <span style={{ color: 'var(--text-tertiary)', fontSize: '0.8rem' }}>—</span>
+                            )
                           )}
                           {item.status === 'Sudah Terbit' && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                              <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#065f46' }}>Sudah Terbit</span>
-                              {item.bookId && (
-                                <Link 
-                                  to={`/buku/${item.bookId}`} 
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="btn btn-outline"
-                                  style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem', borderColor: '#059669', color: '#059669', display: 'inline-flex', alignItems: 'center', gap: '0.2rem', textDecoration: 'none' }}
-                                >
-                                  Lihat Buku <ExternalLink size={11} />
-                                </Link>
-                              )}
-                            </div>
+                            item.bookId ? (
+                              <Link 
+                                to={`/buku/${item.bookId}`} 
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="btn btn-outline"
+                                style={{ padding: '0.32rem 0.7rem', fontSize: '0.78rem', fontWeight: 600, borderColor: '#86efac', background: '#f0fdf4', color: '#15803d', display: 'inline-flex', alignItems: 'center', gap: '0.3rem', textDecoration: 'none', whiteSpace: 'nowrap' }}
+                              >
+                                Lihat Buku <ExternalLink size={12} />
+                              </Link>
+                            ) : (
+                              <span style={{ color: 'var(--text-tertiary)', fontSize: '0.8rem' }}>—</span>
+                            )
                           )}
                           {item.status === 'Ditolak' && (
-                             <span style={{ color: 'var(--text-tertiary)', fontSize: '0.8rem' }}>Selesai</span>
+                             <span style={{ color: 'var(--text-tertiary)', fontSize: '0.8rem' }}>—</span>
                           )}
                         </div>
                       </td>

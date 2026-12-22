@@ -346,8 +346,8 @@ async function runMigrations() {
     }
     try {
         await db.execute(`ALTER TABLE books ADD COLUMN IF NOT EXISTS read_count INTEGER DEFAULT 0`);
-        await db.execute(`UPDATE books SET read_count = COALESCE(download_count, 0) * 2 + 15 WHERE read_count IS NULL OR read_count = 0`);
-        console.log("[migration] books.read_count column ensured and initialized");
+        await db.execute(`UPDATE books SET read_count = 0 WHERE read_count IS NULL`);
+        console.log("[migration] books.read_count column ensured");
     } catch (e) {
         console.warn("[migration] books.read_count skipped:", (e as Error).message);
     }
@@ -361,7 +361,14 @@ async function runMigrations() {
         await db.execute(`CREATE EXTENSION IF NOT EXISTS pg_trgm`);
         await db.execute(`CREATE INDEX IF NOT EXISTS idx_books_title_trgm ON books USING gin (title gin_trgm_ops)`);
         await db.execute(`CREATE INDEX IF NOT EXISTS idx_books_author_trgm ON books USING gin (author_name gin_trgm_ops)`);
-        console.log("[migration] pg_trgm extension & trigram indexes on books(title, author_name) ensured");
+        await db.execute(`CREATE INDEX IF NOT EXISTS idx_books_category_trgm ON books USING gin (category gin_trgm_ops)`);
+        await db.execute(`CREATE INDEX IF NOT EXISTS idx_books_isbn_trgm ON books USING gin (isbn gin_trgm_ops)`);
+        await db.execute(`CREATE INDEX IF NOT EXISTS idx_books_isbn_digital_trgm ON books USING gin (isbn_digital gin_trgm_ops)`);
+        await db.execute(`CREATE INDEX IF NOT EXISTS idx_books_nip_trgm ON books USING gin (nip gin_trgm_ops)`);
+        await db.execute(`CREATE INDEX IF NOT EXISTS idx_books_category ON books (category)`);
+        await db.execute(`CREATE INDEX IF NOT EXISTS idx_books_year ON books (year)`);
+        await db.execute(`CREATE INDEX IF NOT EXISTS idx_books_created_at ON books (created_at DESC)`);
+        console.log("[migration] pg_trgm & metadata indexes on books(title, author_name, category, year, isbn, isbn_digital, nip, created_at) ensured");
     } catch (e) {
         console.warn("[migration] pg_trgm setup skipped:", (e as Error).message);
     }

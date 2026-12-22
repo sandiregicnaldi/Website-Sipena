@@ -1,5 +1,5 @@
 
-import { pgTable, text, timestamp, boolean, uuid, integer, jsonb, date, varchar, serial, doublePrecision, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, boolean, uuid, integer, jsonb, date, varchar, serial, doublePrecision, uniqueIndex, index } from "drizzle-orm/pg-core";
 
 // Global application settings (persisted to DB, not localStorage)
 export const appSettings = pgTable("app_settings", {
@@ -208,7 +208,14 @@ export const books = pgTable("books", {
     projectId: text("project_id").references(() => projects.id, { onDelete: 'set null' }), // Link to publishing project
     createdAt: timestamp("created_at").defaultNow(),
     updatedAt: timestamp("updated_at").defaultNow(),
-});
+}, (table) => [
+    index("idx_books_category").on(table.category),
+    index("idx_books_year").on(table.year),
+    index("idx_books_created_at").on(table.createdAt),
+    index("idx_books_isbn").on(table.isbn),
+    index("idx_books_isbn_digital").on(table.isbnDigital),
+    index("idx_books_nip").on(table.nip),
+]);
 
 // Relasi Many-to-Many Buku <-> Akun Penulis SiPena (mendukung multi-penulis & verifikasi klaim karya)
 export const bookAuthors = pgTable("book_authors", {
