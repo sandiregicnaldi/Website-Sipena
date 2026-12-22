@@ -4,6 +4,7 @@ import { Download, BookOpen, Share2, Printer, Star, Lock, PlayCircle, X, Loader2
 import { useAuth } from '../context/AuthContext';
 import { useDialog } from '../context/DialogContext';
 import BookSection from '../components/BookSection';
+import ShareModal from '../components/ShareModal';
 import { SipenaAPI } from '../lib/api';
 import './BookDetail.css';
 
@@ -53,6 +54,7 @@ const BookDetail = () => {
   const [hasDownloaded, setHasDownloaded] = useState(false);
   const [hasRead, setHasRead] = useState(false);
   const [showRatingPopup, setShowRatingPopup] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
   const [showLoginPrompt, setShowLoginPrompt] = useState(false);
   const [downloadPopupRating, setDownloadPopupRating] = useState(0);
   const [submittingRating, setSubmittingRating] = useState(false);
@@ -314,10 +316,7 @@ const BookDetail = () => {
               </button>
               <button
                 className="btn btn-outline action-btn share-btn"
-                onClick={() => {
-                  navigator.clipboard?.writeText(window.location.href);
-                  showToast({ message: 'Tautan buku berhasil disalin ke clipboard!', type: 'info' });
-                }}
+                onClick={() => setShowShareModal(true)}
               >
                 <Share2 size={18} /> Bagikan
               </button>
@@ -628,6 +627,16 @@ const BookDetail = () => {
         )}
 
       </div>
+
+      {/* Share Modal */}
+      <ShareModal
+        isOpen={showShareModal}
+        onClose={() => setShowShareModal(false)}
+        title={book.title}
+        author={book.authorName || book.author?.name || ''}
+        url={window.location.href}
+        onCopied={() => showToast({ message: 'Tautan buku berhasil disalin ke clipboard!', type: 'info' })}
+      />
 
       {/* Download Rating Popup */}
       {showRatingPopup && !hasRated && (

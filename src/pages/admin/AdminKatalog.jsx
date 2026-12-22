@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
+import * as XLSX from 'xlsx';
 import './AdminLayout.css';
-import { ExternalLink, Image as ImageIcon, FileText, Edit, Trash2, Eye, CheckCircle, BookOpen, UserCheck, XCircle, FileDown, RotateCcw } from 'lucide-react';
+import { ExternalLink, Image as ImageIcon, FileText, Edit, Trash2, Eye, CheckCircle, BookOpen, UserCheck, XCircle, FileDown, RotateCcw, Maximize2, Minimize2 } from 'lucide-react';
 import AdminPagination from '../../components/AdminPagination';
 import ImageCropModal from '../../components/ImageCropModal';
 
@@ -79,6 +80,7 @@ const ModalBuku = ({ data, authorsPool = [], onSave, onClose }) => {
     linkedAuthorIds: Array.isArray(data?.linkedAuthorIds) ? data.linkedAuthorIds : [],
   }));
   const isEdit = !!data?.id;
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [authorSearch, setAuthorSearch] = useState('');
   const [uploadingCover, setUploadingCover] = useState(false);
 
@@ -201,19 +203,61 @@ const ModalBuku = ({ data, authorsPool = [], onSave, onClose }) => {
   return (
     <div style={{
       position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.55)', zIndex: 1000,
-      display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem'
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      padding: isFullscreen ? 0 : '1rem',
+      transition: 'padding 0.2s ease'
     }}>
       <div style={{
-        background: 'white', borderRadius: 'var(--radius-lg)', width: '100%', maxWidth: '640px',
-        boxShadow: '0 25px 60px rgba(0,0,0,0.25)', overflow: 'hidden', maxHeight: '92vh', display: 'flex', flexDirection: 'column'
+        background: 'white',
+        borderRadius: isFullscreen ? 0 : 'var(--radius-lg)',
+        width: isFullscreen ? '100vw' : '100%',
+        maxWidth: isFullscreen ? '100vw' : '640px',
+        height: isFullscreen ? '100vh' : 'auto',
+        maxHeight: isFullscreen ? '100vh' : '92vh',
+        boxShadow: '0 25px 60px rgba(0,0,0,0.25)',
+        overflow: 'hidden',
+        display: 'flex',
+        flexDirection: 'column',
+        transition: 'all 0.2s ease'
       }}>
-        <div style={{ background: 'linear-gradient(135deg,#1e3a8a,#2563eb)', padding: '1.25rem 1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ background: 'linear-gradient(135deg,#1e3a8a,#2563eb)', padding: '1.15rem 1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
           <h3 style={{ color: 'white', margin: 0, fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             {isEdit ? <Edit size={16} /> : null} {isEdit ? 'Edit Data Buku' : 'Tambah Buku Baru'}
           </h3>
-          <button onClick={onClose} style={{ background: 'rgba(255,255,255,0.2)', border: 'none', color: 'white', borderRadius: '50%', width: 28, height: 28, cursor: 'pointer', fontSize: '1rem' }}>×</button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <button
+              type="button"
+              onClick={() => setIsFullscreen(prev => !prev)}
+              title={isFullscreen ? 'Kembali ke ukuran normal' : 'Tampilkan layar penuh'}
+              style={{
+                background: 'rgba(255,255,255,0.18)',
+                border: '1px solid rgba(255,255,255,0.28)',
+                color: 'white',
+                borderRadius: '999px',
+                padding: '0.3rem 0.7rem',
+                cursor: 'pointer',
+                fontSize: '0.78rem',
+                fontWeight: 600,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem'
+              }}
+            >
+              {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              <span>{isFullscreen ? 'Kecilkan' : 'Layar Penuh'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              title="Tutup"
+              style={{ background: 'rgba(255,255,255,0.2)', border: 'none', color: 'white', borderRadius: '50%', width: 28, height: 28, cursor: 'pointer', fontSize: '1rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+            >
+              ×
+            </button>
+          </div>
         </div>
-        <div style={{ overflowY: 'auto', padding: '1.5rem' }}>
+        <div style={{ overflowY: 'auto', padding: isFullscreen ? '2rem 2.5rem' : '1.5rem', flex: 1 }}>
+          <div style={{ maxWidth: isFullscreen ? '1040px' : '100%', margin: isFullscreen ? '0 auto' : 0 }}>
           {data?.fromProject && (
             <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 'var(--radius-md)', padding: '0.75rem 1rem', marginBottom: '1.25rem', color: '#065f46', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <CheckCircle size={16} color="#059669" />
@@ -463,7 +507,7 @@ const ModalBuku = ({ data, authorsPool = [], onSave, onClose }) => {
             </div>
             <div>
               <label style={labelStyle}>Abstrak</label>
-              <textarea rows="4" style={{ ...inputStyle, resize: 'vertical' }} value={form.sinopsis || ''} onChange={e => setForm(p => ({ ...p, sinopsis: e.target.value }))} placeholder="Tuliskan abstrak buku ini..."></textarea>
+              <textarea rows={isFullscreen ? 7 : 4} style={{ ...inputStyle, resize: 'vertical' }} value={form.sinopsis || ''} onChange={e => setForm(p => ({ ...p, sinopsis: e.target.value }))} placeholder="Tuliskan abstrak buku ini..."></textarea>
             </div>
             <div>
               <label style={labelStyle}>Link Youtube Audiobook</label>
@@ -476,6 +520,7 @@ const ModalBuku = ({ data, authorsPool = [], onSave, onClose }) => {
               </button>
             </div>
           </form>
+          </div>
         </div>
 
         <ImageCropModal
@@ -646,55 +691,44 @@ const AdminKatalog = () => {
     );
   });
 
-  const handleExportCSV = () => {
+  const handleExportExcel = () => {
     if (filtered.length === 0) {
       showToast('Tidak ada data buku untuk diunduh.');
       return;
     }
-    const escapeCell = (val) => {
-      const str = String(val ?? '').replace(/\r?\n/g, ' ').replace(/"/g, '""');
-      return `"${str}"`;
-    };
-    const headers = [
-      'No', 'Judul', 'Penulis', 'Kategori', 'Tahun Terbit',
-      'NIP', 'ISBN Cetak', 'ISBN Digital',
-      'Editor', 'Desain Sampul', 'Penata Letak',
-      'Dibaca', 'Unduh', 'Rating', 'Jumlah Ulasan', 'Sinopsis'
+    const rows = filtered.map((b, idx) => ({
+      'No': idx + 1,
+      'Judul': b.judul || '-',
+      'Penulis': b.penulis || '-',
+      'Kategori': b.kategori || '-',
+      'Tahun Terbit': b.tahun || '-',
+      'NIP': b.nip || '-',
+      'ISBN Cetak': b.isbnCetak || '-',
+      'ISBN Digital': b.isbnDigital || '-',
+      'Editor': b.editor || '-',
+      'Desain Sampul': b.desainSampul || '-',
+      'Penata Letak': b.penataLetak || '-',
+      'Dibaca': b.readCount || 0,
+      'Unduh': b.downloadCount || 0,
+      'Rating': b.ratingAvg ? Number(b.ratingAvg).toFixed(1) : '0',
+      'Jumlah Ulasan': b.ratingCount || 0,
+      'Sinopsis': b.sinopsis || ''
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [
+      { wch: 5 }, { wch: 42 }, { wch: 28 }, { wch: 22 }, { wch: 13 },
+      { wch: 26 }, { wch: 18 }, { wch: 18 }, { wch: 26 }, { wch: 24 },
+      { wch: 24 }, { wch: 9 }, { wch: 9 }, { wch: 8 }, { wch: 14 }, { wch: 60 }
     ];
-    const rows = filtered.map((b, idx) => [
-      idx + 1,
-      b.judul || '-',
-      b.penulis || '-',
-      b.kategori || '-',
-      b.tahun || '-',
-      b.nip || '-',
-      b.isbnCetak || '-',
-      b.isbnDigital || '-',
-      b.editor || '-',
-      b.desainSampul || '-',
-      b.penataLetak || '-',
-      b.readCount || 0,
-      b.downloadCount || 0,
-      b.ratingAvg ? Number(b.ratingAvg).toFixed(1) : '0',
-      b.ratingCount || 0,
-      b.sinopsis || ''
-    ]);
-    const csvContent = [headers, ...rows].map(r => r.map(escapeCell).join(',')).join('\n');
-    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Katalog Buku');
     const dateStamp = new Date().toISOString().slice(0, 10);
     const suffixParts = [];
     if (filterKategori !== 'ALL') suffixParts.push(filterKategori.replace(/[^a-zA-Z0-9]+/g, '_'));
     if (filterTahun !== 'ALL') suffixParts.push(filterTahun);
     const suffix = suffixParts.length > 0 ? `_${suffixParts.join('_')}` : '';
-    link.href = url;
-    link.setAttribute('download', `Katalog_Buku_SiPena${suffix}_${dateStamp}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    showToast(`Berhasil mengunduh ${filtered.length} data buku ke CSV.`);
+    XLSX.writeFile(wb, `Katalog_Buku_SiPena${suffix}_${dateStamp}.xlsx`);
+    showToast(`Berhasil mengunduh ${filtered.length} data buku ke Excel (.xlsx).`);
   };
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -951,11 +985,11 @@ const AdminKatalog = () => {
             <button
               type="button"
               className="btn btn-outline"
-              onClick={handleExportCSV}
+              onClick={handleExportExcel}
               disabled={filtered.length === 0}
               style={{ padding: '0.45rem 0.85rem', fontSize: '0.84rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: '#047857', borderColor: '#a7f3d0', background: '#ecfdf5', fontWeight: 600 }}
             >
-              <FileDown size={15} /> Unduh CSV
+              <FileDown size={15} /> Unduh Excel
             </button>
             <button className="btn btn-primary" onClick={handleOpenTambah} style={{ padding: '0.45rem 1rem', fontSize: '0.875rem' }}>
               + Tambah Buku

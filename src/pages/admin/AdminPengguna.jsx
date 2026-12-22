@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Routes, Route, NavLink } from 'react-router-dom';
+import * as XLSX from 'xlsx';
 import './AdminLayout.css';
 import { Eye, Check, X, Trash2, Power, Pencil, CheckCircle, AlertTriangle, FileText, PenTool, Users, ArrowUpCircle, ArrowDownCircle, RefreshCw, UserPlus, FileDown, RotateCcw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -469,39 +470,50 @@ const UserTable = ({ type, title, users, reloadUsers, loading }) => {
     return true;
   });
 
-  const handleExportCSV = () => {
+  const handleExportExcel = () => {
     if (filtered.length === 0) {
       showToast('Tidak ada data untuk diunduh.', 'error');
       return;
     }
-    const escapeCell = (val) => `"${String(val ?? '').replace(/\r?\n/g, ' ').replace(/"/g, '""')}"`;
     const isPublicUser = type === 'pengunjung';
-    const headers = isPublicUser
-      ? ['No', 'Nama', 'Email', 'Peran', 'Status Akun', 'Instansi', 'Pekerjaan', 'Kota', 'Provinsi', 'Tanggal Bergabung']
-      : ['No', 'Nama', 'Email', 'Peran', 'Status Akun', 'Instansi', 'Pekerjaan', 'Tanggal Bergabung'];
-
     const rows = filtered.map((u, idx) => {
       const roleLabel = isPublicUser
         ? (u.isVerifiedAuthor ? 'Penulis' : (u.pengajuanPenulis ? 'Mengajukan Penulis' : 'Pengunjung'))
         : (u.role === 'admin' ? 'Super Admin' : ((u.isReviewer || u.role === 'reviewer') ? 'Reviewer / QC' : 'Personil Redaksi'));
       return isPublicUser
-        ? [idx + 1, u.nama, u.email, roleLabel, u.statusAkun, u.instansi, u.pekerjaan, u.kota, u.provinsi, u.bergabung]
-        : [idx + 1, u.nama, u.email, roleLabel, u.statusAkun, u.instansi, u.pekerjaan, u.bergabung];
+        ? {
+            'No': idx + 1,
+            'Nama': u.nama || '-',
+            'Email': u.email || '-',
+            'Peran': roleLabel,
+            'Status Akun': u.statusAkun || '-',
+            'Instansi': u.instansi || '-',
+            'Pekerjaan': u.pekerjaan || '-',
+            'Kota': u.kota || '-',
+            'Provinsi': u.provinsi || '-',
+            'Tanggal Bergabung': u.bergabung || '-'
+          }
+        : {
+            'No': idx + 1,
+            'Nama': u.nama || '-',
+            'Email': u.email || '-',
+            'Peran': roleLabel,
+            'Status Akun': u.statusAkun || '-',
+            'Instansi': u.instansi || '-',
+            'Pekerjaan': u.pekerjaan || '-',
+            'Tanggal Bergabung': u.bergabung || '-'
+          };
     });
-
-    const csvContent = [headers, ...rows].map(r => r.map(escapeCell).join(',')).join('\n');
-    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = isPublicUser
+      ? [{ wch: 5 }, { wch: 28 }, { wch: 30 }, { wch: 20 }, { wch: 13 }, { wch: 28 }, { wch: 22 }, { wch: 20 }, { wch: 20 }, { wch: 16 }]
+      : [{ wch: 5 }, { wch: 28 }, { wch: 30 }, { wch: 20 }, { wch: 13 }, { wch: 28 }, { wch: 24 }, { wch: 16 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, isPublicUser ? 'Daftar Pengguna' : 'Daftar Pegawai');
     const dateStamp = new Date().toISOString().slice(0, 10);
     const filePrefix = isPublicUser ? 'Daftar_Pengguna_SiPena' : 'Daftar_Pegawai_SiPena';
-    link.href = url;
-    link.setAttribute('download', `${filePrefix}_${dateStamp}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    showToast(`Berhasil mengunduh ${filtered.length} data ${isPublicUser ? 'pengguna' : 'pegawai'} ke CSV.`);
+    XLSX.writeFile(wb, `${filePrefix}_${dateStamp}.xlsx`);
+    showToast(`Berhasil mengunduh ${filtered.length} data ${isPublicUser ? 'pengguna' : 'pegawai'} ke Excel (.xlsx).`);
   };
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -739,11 +751,11 @@ const UserTable = ({ type, title, users, reloadUsers, loading }) => {
             <button
               type="button"
               className="btn btn-outline"
-              onClick={handleExportCSV}
+              onClick={handleExportExcel}
               disabled={filtered.length === 0}
               style={{ padding: '0.45rem 0.85rem', fontSize: '0.84rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: '#047857', borderColor: '#a7f3d0', background: '#ecfdf5', fontWeight: 600 }}
             >
-              <FileDown size={15} /> Unduh CSV
+              <FileDown size={15} /> Unduh Excel
             </button>
             {type === 'pegawai' && isSuperAdmin && (
               <button

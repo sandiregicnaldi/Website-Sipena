@@ -2938,3 +2938,35 @@ Sumber: repo `dasbor-penerbitan2` commit `26a60c3`, bagian estafet revisi dari `
 - **Backend TypeScript** (`tsc -p server/tsconfig.json --noEmit`): Lulus tanpa galat (`0 errors`).
 - **Frontend Static Analysis** (`npm run lint` / `oxlint`): Lulus (`0 errors` pada 181 file).
 - **Frontend Vite** (`npm run build`): Lulus tanpa galat (`exit code 0`, `built in 1m 17s`).
+
+---
+
+## BAB 57: Perapihan Struktur Kode (Code-Splitting `React.lazy`, Modularisasi `sipenaController`), Dukungan LAN UAT, & Build Strict (22 Desember 2026)
+
+### A. Ringkasan Perubahan
+1. **Frontend Code-Splitting (`src/App.jsx`):**
+   - Menerapkan `React.lazy()` + `<Suspense fallback={<PageLoader />}>` pada seluruh halaman rute sekunder (`BooksPage`, `BookDetail`, `AuthorsPage`, `AuthorProfile`, `EventsPage`, `EventDetail`, `LoginPage`, `VerifyEmailPage`, `ResetPasswordPage`, `AuthorDashboard`, `TentangKami`, `FAQPage`, `PanduanPenerbitan`, `AdminLayout`, `ManagementLayout`), sementara `Home` tetap dimuat langsung agar beranda tampil instan.
+   - **Dampak Performa Build:**
+     - Bundle JS utama publik turun **88%**: dari `2.650,20 kB` (`715,86 kB` gzip) menjadi **`312,41 kB`** (`96,31 kB` gzip).
+     - Bundle CSS utama publik turun **83%**: dari `219,09 kB` (`36,00 kB` gzip) menjadi **`36,97 kB`** (`7,57 kB` gzip).
+     - Modul berat (`AdminLayout`, `ManagementLayout`, `jsPDF`, `xlsx`, `certificatePdf`) kini hanya diunduh saat halaman terkait diakses.
+2. **Modularisasi Backend Controller (`server/src/controllers/sipena/`):**
+   - Memecah `server/src/controllers/sipenaController.ts` (3.064 baris) menjadi 6 modul domain terpisah:
+     - `server/src/controllers/sipena/contentController.ts` (`SipenaContentController`)
+     - `server/src/controllers/sipena/booksController.ts` (`SipenaBooksController`)
+     - `server/src/controllers/sipena/manuscriptsController.ts` (`SipenaManuscriptsController`)
+     - `server/src/controllers/sipena/eventsController.ts` (`SipenaEventsController`, `isEventClaimActive`)
+     - `server/src/controllers/sipena/authorsController.ts` (`SipenaAuthorsController`)
+     - `server/src/controllers/sipena/reportsController.ts` (`SipenaReportsController`)
+   - Mempertahankan `server/src/controllers/sipenaController.ts` sebagai *barrel re-export* agar seluruh import eksisting tetap kompatibel tanpa *breaking change*.
+3. **Dukungan Testing Tim LAN & Perbaikan Cookie Sesi (`vite.config.js` & `server/src/auth.ts`):**
+   - Mengaktifkan `host: true` dan `cookieDomainRewrite: ''` di `vite.config.js`.
+   - Menambahkan deteksi otomatis IPv4 LAN pada `trustedOrigins` (khusus `NODE_ENV !== "production"`) serta mengubah `crossSubDomainCookies.enabled` menjadi `false` (host-only cookie) agar login lewat IP LAN (`http://192.168.x.x:5174`) berjalan mulus di semua PC/HP tim.
+4. **Build Strict & Kebersihan Repositori (`server/package.json` & `.gitignore`):**
+   - Mengubah script `"build": "tsc || true"` menjadi `"build": "tsc"` di `server/package.json` agar galat TypeScript tidak pernah terlewat saat build.
+   - Menambahkan `migration/` dan file lock Office (`~$*.docx`, `~$*.xlsx`, `~$*.pptx`) ke `.gitignore`.
+
+### B. Verifikasi Build
+- **Backend TypeScript** (`tsc -p server/tsconfig.json --noEmit`): Lulus tanpa galat (`0 errors`).
+- **Frontend Static Analysis** (`npm run lint` / `oxlint`): Lulus (`0 errors` pada 192 file).
+- **Frontend Vite** (`npm run build`): Lulus tanpa galat (`exit code 0`, `built in 2m 8s`).

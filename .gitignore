@@ -36,7 +36,13 @@ public/covers/
 public/file pdf buku/
 public/foto penulis/
 
-# Database dumps
-migration/*.sql
+# Database dumps & local migration scratch
+migration/
 *.sql
+
+# Microsoft Office temporary lock files
+~$*.docx
+~$*.xlsx
+~$*.pptx
+
 

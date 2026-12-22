@@ -8,6 +8,7 @@ import {
   Globe, FileText, Plus, Trash2, Save, Camera, ArrowLeft, Link as LinkIcon, Type, Hash, AlignLeft, Link2, CheckCircle, Download, PenTool, ExternalLink, Key, Sparkles, Clock, AlertCircle, BookOpen, Loader2, Award, Check
 } from 'lucide-react';
 import { generateAndDownloadCertificatePDF } from '../utils/certificatePdf';
+import ManuscriptTrackingModal from '../components/ManuscriptTrackingModal';
 import ImageCropModal from '../components/ImageCropModal';
 import './AuthorDashboard.css';
 
@@ -68,11 +69,10 @@ const AuthorDashboard = () => {
   
   // State untuk form pengajuan naskah baru
   const [naskahBaru, setNaskahBaru] = useState({ judul: '', linkDrive: '' });
-  const [naskahList, setNaskahList] = useState([
-    { id: 1, judul: 'Sejarah Kopi Nusantara', linkDrive: 'https://drive.google.com/...', tanggal: '2026-07-01', status: 'Menunggu', alasan: '' },
-    { id: 2, judul: 'Teknik Penulisan Fiksi', linkDrive: 'https://drive.google.com/...', tanggal: '2026-07-05', status: 'Disetujui', alasan: '' },
-    { id: 3, judul: 'Misteri Gunung Merapi', linkDrive: 'https://drive.google.com/...', tanggal: '2026-07-10', status: 'Ditolak', alasan: 'Tema tidak sesuai dengan fokus penerbitan Perpusnas Press tahun ini.' },
-  ]);
+  const [naskahList, setNaskahList] = useState([]);
+  const [trackingNaskah, setTrackingNaskah] = useState(null);
+  const [resubmitModal, setResubmitModal] = useState({ isOpen: false, id: null, judul: '', linkDrive: '', catatan: '' });
+  const [submittingResubmit, setSubmittingResubmit] = useState(false);
 
   // State untuk Kegiatan Saya (Live dari Database)
   const [kegiatanList, setKegiatanList] = useState([]);
@@ -160,20 +160,23 @@ const AuthorDashboard = () => {
     const fetchUserManuscripts = async () => {
       try {
         const data = await SipenaAPI.getManuscripts();
-        if (Array.isArray(data) && data.length > 0) {
+        if (Array.isArray(data)) {
           const mapped = data.map(n => ({
             id: n.id,
             judul: n.title,
             linkDrive: n.fileUrl,
             tanggal: n.createdAt ? new Date(n.createdAt).toISOString().split('T')[0] : '-',
-            status: n.status === 'pending' ? 'Menunggu' 
-                  : n.status === 'approved' ? 'Disetujui' 
-                  : n.status === 'in_progress' ? 'Sedang Diproses' 
-                  : n.status === 'published' ? 'Sudah Terbit' 
-                  : n.status === 'rejected' ? 'Ditolak' 
+            status: n.status === 'pending' ? 'Menunggu'
+                  : n.status === 'revision' ? 'Perlu Revisi'
+                  : n.status === 'approved' ? 'Disetujui'
+                  : n.status === 'in_progress' ? 'Sedang Diproses'
+                  : n.status === 'published' ? 'Sudah Terbit'
+                  : n.status === 'rejected' ? 'Ditolak'
                   : n.status,
             rawStatus: n.status,
+            projectId: n.projectId,
             bookId: n.bookId,
+            projectTracking: n.projectTracking || null,
             alasan: n.reviewerNotes || ''
           }));
           setNaskahList(mapped);
@@ -988,29 +991,59 @@ const AuthorDashboard = () => {
 
                 {/* Tabel Status Naskah */}
                 <h3 className="section-title-sm">Status Naskah Diajukan</h3>
+                <p style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', marginTop: '0.2rem' }}>
+                  Klik lencana <strong>Status</strong> pada naskah untuk melihat detail dan log tahapan kerja penerbitan.
+                </p>
                 <div style={{overflowX: 'auto'}}>
-                  <table className="admin-table" style={{width: '100%', marginTop: '1rem'}}>
+                  <table className="admin-table" style={{width: '100%', marginTop: '0.75rem'}}>
                     <thead>
                       <tr>
                         <th>Judul</th>
                         <th>Berkas Naskah</th>
                         <th>Tanggal Masuk</th>
                         <th>Status</th>
-                        <th>Alasan Ditolak</th>
+                        <th>Catatan / Revisi</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {naskahList.map(n => (
+                      {naskahList.length === 0 ? (
+                        <tr>
+                          <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-tertiary)', padding: '2rem' }}>
+                            Belum ada pengajuan naskah. Gunakan formulir di atas untuk mengajukan naskah pertama Anda.
+                          </td>
+                        </tr>
+                      ) : naskahList.map(n => (
                         <tr key={n.id}>
                           <td style={{fontWeight: 600}}>{n.judul}</td>
                           <td>
                             <a href={n.linkDrive} target="_blank" rel="noopener noreferrer" className="badge badge-blue" style={{textDecoration: 'none'}}>Lihat Berkas</a>
                           </td>
-                          <td style={{fontSize: '0.85rem'}}>{n.tanggal}</td>
+                          <td style={{fontSize: '0.85rem', whiteSpace: 'nowrap'}}>{n.tanggal}</td>
                           <td>
-                            <span className={`badge ${n.status === 'Disetujui' ? 'badge-green' : n.status === 'Sedang Diproses' ? 'badge-blue' : n.status === 'Sudah Terbit' ? 'badge-green' : n.status === 'Ditolak' ? 'badge-red' : 'badge-amber'}`}>
-                              {n.status}
-                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setTrackingNaskah(n)}
+                              title="Klik untuk melihat detail & log tahapan kerja"
+                              className={`badge ${n.status === 'Disetujui' ? 'badge-green' : n.status === 'Sedang Diproses' ? 'badge-blue' : n.status === 'Sudah Terbit' ? 'badge-green' : n.status === 'Ditolak' ? 'badge-red' : 'badge-amber'}`}
+                              style={{
+                                border: n.status === 'Perlu Revisi' ? '1px solid #fdba74' : '1px solid transparent',
+                                background: n.status === 'Perlu Revisi' ? '#ffedd5' : undefined,
+                                color: n.status === 'Perlu Revisi' ? '#c2410c' : undefined,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.3rem',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              <span>{n.status}</span>
+                              <span style={{ fontSize: '0.7rem', opacity: 0.8 }}>▾</span>
+                            </button>
+                            {n.projectTracking && (
+                              <div style={{ fontSize: '0.72rem', color: '#475569', marginTop: '0.25rem' }}>
+                                Progres: <strong>{n.projectTracking.doneStages}/{n.projectTracking.totalStages}</strong> ({n.projectTracking.progress}%)
+                              </div>
+                            )}
                             {n.status === 'Sudah Terbit' && n.bookId && (
                               <div style={{ marginTop: '0.35rem' }}>
                                 <Link to={`/buku/${n.bookId}`} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.75rem', color: '#059669', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.2rem', textDecoration: 'none' }}>
@@ -1019,14 +1052,101 @@ const AuthorDashboard = () => {
                               </div>
                             )}
                           </td>
-                          <td style={{fontSize: '0.85rem', color: 'var(--danger)', maxWidth: '150px'}}>
-                            {n.status === 'Ditolak' ? n.alasan : '-'}
+                          <td style={{fontSize: '0.83rem', color: n.status === 'Perlu Revisi' ? '#c2410c' : 'var(--danger)', maxWidth: '220px'}}>
+                            {(n.status === 'Ditolak' || n.status === 'Perlu Revisi') ? (
+                              <div>
+                                <div>{n.alasan || '-'}</div>
+                                {n.status === 'Perlu Revisi' && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline"
+                                    onClick={() => setResubmitModal({ isOpen: true, id: n.id, judul: n.judul, linkDrive: n.linkDrive || '', catatan: n.alasan || '' })}
+                                    style={{ marginTop: '0.45rem', padding: '0.25rem 0.6rem', fontSize: '0.75rem', borderColor: '#fdba74', color: '#c2410c', background: '#fff7ed', fontWeight: 600 }}
+                                  >
+                                    Kirim Ulang Revisi
+                                  </button>
+                                )}
+                              </div>
+                            ) : '-'}
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
+
+                {/* Modal Detail Log Tahapan Kerja Naskah */}
+                <ManuscriptTrackingModal
+                  item={trackingNaskah}
+                  isAdmin={false}
+                  onClose={() => setTrackingNaskah(null)}
+                />
+
+                {/* Modal Kirim Ulang Revisi Naskah */}
+                {resubmitModal.isOpen && (
+                  <div
+                    onClick={() => !submittingResubmit && setResubmitModal({ isOpen: false, id: null, judul: '', linkDrive: '', catatan: '' })}
+                    style={{
+                      position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.55)', zIndex: 1200,
+                      display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem'
+                    }}
+                  >
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      style={{
+                        background: '#ffffff', borderRadius: '14px', padding: '1.5rem', width: '100%', maxWidth: '480px',
+                        boxShadow: '0 24px 60px rgba(15, 23, 42, 0.25)'
+                      }}
+                    >
+                      <h3 style={{ margin: '0 0 0.4rem', color: '#c2410c', fontSize: '1.05rem' }}>Kirim Ulang Revisi Naskah</h3>
+                      <p style={{ margin: '0 0 0.85rem', fontSize: '0.84rem', color: '#475569' }}>
+                        <strong>{resubmitModal.judul}</strong>
+                      </p>
+                      {resubmitModal.catatan && (
+                        <div style={{ background: '#fff7ed', border: '1px solid #fdba74', borderRadius: '8px', padding: '0.65rem 0.85rem', fontSize: '0.8rem', color: '#9a3412', marginBottom: '1rem' }}>
+                          <strong>Catatan Revisi Redaksi:</strong> {resubmitModal.catatan}
+                        </div>
+                      )}
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          if (!resubmitModal.linkDrive.trim()) return;
+                          try {
+                            setSubmittingResubmit(true);
+                            await SipenaAPI.resubmitManuscript(resubmitModal.id, { fileUrl: resubmitModal.linkDrive.trim() });
+                            setNaskahList(prev => prev.map(item => item.id === resubmitModal.id ? { ...item, linkDrive: resubmitModal.linkDrive.trim(), status: 'Menunggu', rawStatus: 'pending' } : item));
+                            setResubmitModal({ isOpen: false, id: null, judul: '', linkDrive: '', catatan: '' });
+                            showToast({ message: 'Berkas revisi berhasil dikirim! Naskah kembali masuk antrean peninjauan redaksi.', type: 'success' });
+                          } catch (err) {
+                            showToast({ message: err.response?.data?.error || 'Gagal mengirim ulang revisi.', type: 'error' });
+                          } finally {
+                            setSubmittingResubmit(false);
+                          }
+                        }}
+                      >
+                        <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#334155', marginBottom: '0.35rem' }}>
+                          Tautan Berkas Revisi Terbaru (Google Drive) *
+                        </label>
+                        <input
+                          type="url"
+                          required
+                          value={resubmitModal.linkDrive}
+                          onChange={(e) => setResubmitModal(p => ({ ...p, linkDrive: e.target.value }))}
+                          placeholder="https://drive.google.com/..."
+                          style={{ width: '100%', padding: '0.6rem 0.8rem', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.88rem', boxSizing: 'border-box', marginBottom: '1rem' }}
+                        />
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+                          <button type="button" className="btn btn-outline" disabled={submittingResubmit} onClick={() => setResubmitModal({ isOpen: false, id: null, judul: '', linkDrive: '', catatan: '' })}>
+                            Batal
+                          </button>
+                          <button type="submit" className="btn btn-primary" disabled={submittingResubmit} style={{ background: '#ea580c', borderColor: '#ea580c' }}>
+                            {submittingResubmit ? 'Mengirim...' : 'Kirim Revisi'}
+                          </button>
+                        </div>
+                      </form>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

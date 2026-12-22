@@ -152,7 +152,9 @@ router.delete("/sipena/books/:id", requirePJOrAdmin, SipenaBooksController.delet
 
 // Pengajuan Naskah
 router.get("/sipena/manuscripts", requireAuth, SipenaManuscriptsController.getAll); // Admin views all or user views own
+router.get("/sipena/manuscripts/:id/tracking", requireAuth, SipenaManuscriptsController.getTracking); // Live stage & notes tracking
 router.post("/sipena/manuscripts", requireAuth, SipenaManuscriptsController.create); // Any logged in user (penulis/pengunjung)
+router.patch("/sipena/manuscripts/:id/resubmit", requireAuth, SipenaManuscriptsController.resubmit); // Author resubmits after revision
 router.patch("/sipena/manuscripts/:id/status", requirePJOrAdmin, SipenaManuscriptsController.updateStatus);
 
 // Kegiatan (Events)

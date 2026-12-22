@@ -84,7 +84,9 @@ export const SipenaAPI = {
 
     // Manuscripts
     getManuscripts: () => api.get('/sipena/manuscripts').then(res => res.data),
+    getManuscriptTracking: (id) => api.get(`/sipena/manuscripts/${id}/tracking`).then(res => res.data),
     createManuscript: (data) => api.post('/sipena/manuscripts', data).then(res => res.data),
+    resubmitManuscript: (id, data) => api.patch(`/sipena/manuscripts/${id}/resubmit`, data).then(res => res.data),
     updateManuscriptStatus: (id, data) => api.patch(`/sipena/manuscripts/${id}/status`, data).then(res => res.data),
 
     // Web Content (Settings)

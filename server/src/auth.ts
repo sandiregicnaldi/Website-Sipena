@@ -158,7 +158,7 @@ export const auth = betterAuth({
         return {
             useSecureCookies: isHttps,
             crossSubDomainCookies: {
-                enabled: !isHttps,
+                enabled: false,
             },
             defaultCookieAttributes: {
                 sameSite: (isHttps ? "none" : "lax") as "none" | "lax",

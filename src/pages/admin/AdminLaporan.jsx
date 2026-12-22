@@ -98,8 +98,20 @@ const exportToCSV = (fileName, headers, rows) => {
 // ─── MAIN COMPONENT ──────────────────────────────────────────────────────────
 export default function AdminLaporan() {
   const [activeTab, setActiveTab] = useState('overview');
-  const [filterTahun, setFilterTahun] = useState(2026);
+  // Draft filter (yang sedang dipilih di UI sebelum klik Terapkan)
+  const [filterMode, setFilterMode] = useState('periode'); // 'periode' | 'rentang'
+  const [filterTahun, setFilterTahun] = useState(String(new Date().getFullYear()));
   const [filterBulan, setFilterBulan] = useState('Semua');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  // Applied filter (yang benar-benar aktif digunakan untuk fetch & ekspor)
+  const [appliedFilter, setAppliedFilter] = useState(() => ({
+    mode: 'periode',
+    year: String(new Date().getFullYear()),
+    month: 'Semua',
+    startDate: '',
+    endDate: '',
+  }));
   const [loading, setLoading] = useState(true);
   const [report, setReport] = useState(null);
   const [toast, setToast] = useState('');
@@ -126,10 +138,10 @@ export default function AdminLaporan() {
   const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(''), 3500); };
 
   // ── Ambil Data Laporan Terpadu dari Server ──
-  const fetchReport = useCallback(async (year) => {
+  const fetchReport = useCallback(async (params) => {
     try {
       setLoading(true);
-      const res = await SipenaAPI.getComprehensiveReports({ year });
+      const res = await SipenaAPI.getComprehensiveReports(params);
       if (res && res.overview) {
         setReport(res);
       }
@@ -141,9 +153,120 @@ export default function AdminLaporan() {
     }
   }, []);
 
+  const currentFilterParams = useMemo(() => {
+    if (appliedFilter.mode === 'rentang' && (appliedFilter.startDate || appliedFilter.endDate)) {
+      return {
+        startDate: appliedFilter.startDate || undefined,
+        endDate: appliedFilter.endDate || undefined,
+      };
+    }
+    return {
+      year: appliedFilter.year,
+      month: appliedFilter.year === 'all' ? undefined : (appliedFilter.month !== 'Semua' ? appliedFilter.month : undefined),
+    };
+  }, [appliedFilter]);
+
   useEffect(() => {
-    fetchReport(filterTahun);
-  }, [fetchReport, filterTahun]);
+    fetchReport(currentFilterParams);
+  }, [fetchReport, currentFilterParams]);
+
+  const hasPendingFilterChanges = useMemo(() => {
+    return (
+      filterMode !== appliedFilter.mode ||
+      filterTahun !== appliedFilter.year ||
+      filterBulan !== appliedFilter.month ||
+      startDate !== appliedFilter.startDate ||
+      endDate !== appliedFilter.endDate
+    );
+  }, [filterMode, filterTahun, filterBulan, startDate, endDate, appliedFilter]);
+
+  const handleApplyFilter = () => {
+    if (filterMode === 'rentang' && !startDate && !endDate) {
+      showToast('Pilih minimal tanggal awal atau tanggal akhir terlebih dahulu.');
+      return;
+    }
+    setPageBuku(1);
+    setPageNaskah(1);
+    setPagePengguna(1);
+    setPageKegiatan(1);
+    setAppliedFilter({
+      mode: filterMode,
+      year: filterTahun,
+      month: filterTahun === 'all' ? 'Semua' : filterBulan,
+      startDate: filterMode === 'rentang' ? startDate : '',
+      endDate: filterMode === 'rentang' ? endDate : '',
+    });
+  };
+
+  const handleResetFilter = () => {
+    const defYear = String(new Date().getFullYear());
+    setFilterMode('periode');
+    setFilterTahun(defYear);
+    setFilterBulan('Semua');
+    setStartDate('');
+    setEndDate('');
+    setPageBuku(1);
+    setPageNaskah(1);
+    setPagePengguna(1);
+    setPageKegiatan(1);
+    setAppliedFilter({
+      mode: 'periode',
+      year: defYear,
+      month: 'Semua',
+      startDate: '',
+      endDate: '',
+    });
+  };
+
+  const activePeriodLabel = report?.periodLabel || (
+    appliedFilter.mode === 'rentang' && (appliedFilter.startDate || appliedFilter.endDate)
+      ? `${appliedFilter.startDate || 'Awal'} s.d. ${appliedFilter.endDate || 'Sekarang'}`
+      : (appliedFilter.year === 'all' ? 'Semua Periode' : (appliedFilter.month === 'Semua' ? `Tahun ${appliedFilter.year}` : `Bulan ${appliedFilter.month} ${appliedFilter.year}`))
+  );
+
+  const exportFileSuffix = useMemo(() => {
+    if (appliedFilter.mode === 'rentang' && (appliedFilter.startDate || appliedFilter.endDate)) {
+      return `${appliedFilter.startDate || 'awal'}_sd_${appliedFilter.endDate || 'sekarang'}`;
+    }
+    if (appliedFilter.year === 'all') return 'Semua_Periode';
+    return appliedFilter.month === 'Semua' ? `${appliedFilter.year}` : `${appliedFilter.year}_${appliedFilter.month}`;
+  }, [appliedFilter]);
+
+  const applyQuickRange = (preset) => {
+    const now = new Date();
+    const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    let sStr = '';
+    const eStr = fmt(now);
+    if (preset === '7d') {
+      const s = new Date(now);
+      s.setDate(now.getDate() - 6);
+      sStr = fmt(s);
+    } else if (preset === '30d') {
+      const s = new Date(now);
+      s.setDate(now.getDate() - 29);
+      sStr = fmt(s);
+    } else if (preset === 'thisMonth') {
+      const s = new Date(now.getFullYear(), now.getMonth(), 1);
+      sStr = fmt(s);
+    } else if (preset === 'thisYear') {
+      const s = new Date(now.getFullYear(), 0, 1);
+      sStr = fmt(s);
+    }
+    setFilterMode('rentang');
+    setStartDate(sStr);
+    setEndDate(eStr);
+    setPageBuku(1);
+    setPageNaskah(1);
+    setPagePengguna(1);
+    setPageKegiatan(1);
+    setAppliedFilter({
+      mode: 'rentang',
+      year: filterTahun,
+      month: 'Semua',
+      startDate: sStr,
+      endDate: eStr,
+    });
+  };
 
   const availableYears = report?.availableYears || [2026, 2025, 2024, 2023, 2022];
   const BULAN_NAMES = ['Semua', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -152,16 +275,16 @@ export default function AdminLaporan() {
   const chartData = useMemo(() => {
     if (!report?.katalogBuku?.monthlyTrends) return [];
     const trends = report.katalogBuku.monthlyTrends;
-    if (filterBulan === 'Semua') {
+    if (appliedFilter.mode === 'rentang' || appliedFilter.month === 'Semua' || appliedFilter.year === 'all') {
       return trends.map(t => ({
         bulan: t.month,
         Dibaca: t.dibaca,
         Diunduh: t.diunduh,
       }));
     }
-    const filtered = trends.find(t => t.month.toLowerCase() === filterBulan.toLowerCase());
+    const filtered = trends.find(t => t.month.toLowerCase() === appliedFilter.month.toLowerCase());
     return filtered ? [{ bulan: filtered.month, Dibaca: filtered.dibaca, Diunduh: filtered.diunduh }] : [];
-  }, [report, filterBulan]);
+  }, [report, appliedFilter]);
 
   // ── FILTER DATA BUKU ──
   const filteredBukuList = useMemo(() => {
@@ -257,19 +380,19 @@ export default function AdminLaporan() {
   const handleExportFullExcel = () => {
     if (!report) return;
     const overviewSheet = [
-      { Metrik: 'Tahun Laporan', Nilai: filterTahun },
+      { Metrik: 'Periode Laporan', Nilai: activePeriodLabel },
       { Metrik: 'Total Judul Buku Terbit', Nilai: report.overview.totalBukuTerbit },
       { Metrik: 'Total Proyek Naskah Penerbitan', Nilai: report.overview.totalProyekNaskah },
       { Metrik: 'Total Pengguna Terdaftar', Nilai: report.overview.totalPengguna },
       { Metrik: 'Total Kegiatan Literasi / Acara', Nilai: report.overview.totalKegiatan },
-      { Metrik: 'Total Unduhan Buku Keseluruhan', Nilai: report.overview.totalUnduhan },
-      { Metrik: 'Total Pembaca Buku', Nilai: report.overview.totalPembaca },
+      { Metrik: 'Total Unduhan Buku (Sesuai Periode)', Nilai: report.overview.totalUnduhan },
+      { Metrik: 'Total Pembaca Buku (Sesuai Periode)', Nilai: report.overview.totalPembaca },
       { Metrik: 'Total Naskah Masuk dari Penulis', Nilai: report.overview.totalNaskahMasuk },
       { Metrik: 'Total Sertifikat Resmi Diterbitkan', Nilai: report.overview.totalSertifikatDiterbitkan },
     ];
 
-    const bukuSheet = (report.katalogBuku?.bukuList || []).map(b => ({
-      No: b.no,
+    const bukuSheet = filteredBukuList.map((b, idx) => ({
+      No: idx + 1,
       'Judul Buku': b.judul,
       Penulis: b.penulis,
       Kategori: b.kategori,
@@ -282,8 +405,8 @@ export default function AdminLaporan() {
       Status: b.status,
     }));
 
-    const proyekSheet = (report.manajemenNaskah?.proyekList || []).map(p => ({
-      No: p.no,
+    const proyekSheet = filteredProyekList.map((p, idx) => ({
+      No: idx + 1,
       'ID Proyek': p.id,
       'Judul Naskah': p.judul,
       Penulis: p.penulis,
@@ -297,7 +420,7 @@ export default function AdminLaporan() {
       'Status Proyek': p.status,
     }));
 
-    const penggunaSheet = (report.pengguna?.topActiveUsers || []).map((u, i) => ({
+    const penggunaSheet = filteredActiveUsers.map((u, i) => ({
       Ranking: i + 1,
       Nama: u.nama,
       Email: u.email,
@@ -309,8 +432,8 @@ export default function AdminLaporan() {
       'Terakhir Aktif': u.terakhirAktif ? new Date(u.terakhirAktif).toLocaleString('id-ID') : '-',
     }));
 
-    const kegiatanSheet = (report.kegiatan?.kegiatanList || []).map(k => ({
-      No: k.no,
+    const kegiatanSheet = filteredKegiatan.map((k, idx) => ({
+      No: idx + 1,
       'Judul Kegiatan': k.judul,
       Tanggal: new Date(k.tanggal).toLocaleDateString('id-ID'),
       Lokasi: k.lokasi,
@@ -322,14 +445,14 @@ export default function AdminLaporan() {
       'Status Acara': k.status,
     }));
 
-    exportToExcel(`Laporan_Lengkap_SiPena_${filterTahun}`, [
+    exportToExcel(`Laporan_Lengkap_SiPena_${exportFileSuffix}`, [
       { name: 'Ringkasan Eksekutif', data: overviewSheet },
       { name: 'Katalog Buku', data: bukuSheet },
       { name: 'Proyek Naskah', data: proyekSheet },
       { name: 'Pengguna Aktif', data: penggunaSheet },
       { name: 'Kegiatan & Peserta', data: kegiatanSheet },
     ]);
-    showToast(`Laporan komprehensif tahun ${filterTahun} berhasil diekspor ke Excel (.xlsx)!`);
+    showToast(`Laporan periode "${activePeriodLabel}" berhasil diekspor ke Excel (.xlsx)!`);
   };
 
   const inputStyle = {
@@ -353,7 +476,7 @@ export default function AdminLaporan() {
           </div>
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             <button
-              onClick={() => fetchReport(filterTahun)}
+              onClick={() => fetchReport(currentFilterParams)}
               className="btn btn-outline"
               disabled={loading}
               style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem' }}
@@ -403,17 +526,125 @@ export default function AdminLaporan() {
           ))}
         </div>
 
-        {/* PERIODE FILTER */}
-        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-            <Filter size={14} /> Periode:
-          </span>
-          <select style={inputStyle} value={filterTahun} onChange={e => setFilterTahun(Number(e.target.value))}>
-            {availableYears.map(y => <option key={y} value={y}>Tahun {y}</option>)}
-          </select>
-          <select style={inputStyle} value={filterBulan} onChange={e => setFilterBulan(e.target.value)}>
-            {BULAN_NAMES.map(b => <option key={b} value={b}>{b === 'Semua' ? 'Semua Bulan' : `Bulan ${b}`}</option>)}
-          </select>
+        {/* PERIODE & RENTANG TANGGAL FILTER */}
+        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap', width: '100%', paddingTop: '0.75rem', borderTop: '1px solid #f1f5f9', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+              <Filter size={14} /> Filter Waktu:
+            </span>
+            <div style={{ display: 'inline-flex', background: '#f1f5f9', padding: '0.18rem', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+              <button
+                type="button"
+                onClick={() => { setFilterMode('periode'); setStartDate(''); setEndDate(''); }}
+                style={{
+                  border: 'none', borderRadius: '6px', padding: '0.32rem 0.7rem', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer',
+                  background: filterMode === 'periode' ? '#ffffff' : 'transparent',
+                  color: filterMode === 'periode' ? '#1d4ed8' : '#64748b',
+                  boxShadow: filterMode === 'periode' ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
+                }}
+              >
+                Tahun / Bulan
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterMode('rentang')}
+                style={{
+                  border: 'none', borderRadius: '6px', padding: '0.32rem 0.7rem', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer',
+                  background: filterMode === 'rentang' ? '#ffffff' : 'transparent',
+                  color: filterMode === 'rentang' ? '#1d4ed8' : '#64748b',
+                  boxShadow: filterMode === 'rentang' ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
+                }}
+              >
+                Rentang Tanggal
+              </button>
+            </div>
+
+            {filterMode === 'periode' ? (
+              <>
+                <select style={inputStyle} value={filterTahun} onChange={e => setFilterTahun(e.target.value)}>
+                  <option value="all">Semua Tahun</option>
+                  {availableYears.map(y => <option key={y} value={String(y)}>Tahun {y}</option>)}
+                </select>
+                {filterTahun !== 'all' && (
+                  <select style={inputStyle} value={filterBulan} onChange={e => setFilterBulan(e.target.value)}>
+                    {BULAN_NAMES.map(b => <option key={b} value={b}>{b === 'Semua' ? 'Semua Bulan' : `Bulan ${b}`}</option>)}
+                  </select>
+                )}
+              </>
+            ) : (
+              <>
+                <input
+                  type="date"
+                  style={inputStyle}
+                  value={startDate}
+                  max={endDate || undefined}
+                  onChange={e => setStartDate(e.target.value)}
+                  aria-label="Dari tanggal"
+                />
+                <span style={{ fontSize: '0.8rem', color: '#64748b', fontWeight: 600 }}>s.d.</span>
+                <input
+                  type="date"
+                  style={inputStyle}
+                  value={endDate}
+                  min={startDate || undefined}
+                  onChange={e => setEndDate(e.target.value)}
+                  aria-label="Sampai tanggal"
+                />
+                <div style={{ display: 'inline-flex', gap: '0.3rem', flexWrap: 'wrap' }}>
+                  {[
+                    { key: '7d', label: '7 Hari' },
+                    { key: '30d', label: '30 Hari' },
+                    { key: 'thisMonth', label: 'Bulan Ini' },
+                    { key: 'thisYear', label: 'Tahun Ini' },
+                  ].map(p => (
+                    <button
+                      key={p.key}
+                      type="button"
+                      onClick={() => applyQuickRange(p.key)}
+                      className="btn btn-outline"
+                      style={{ padding: '0.28rem 0.55rem', fontSize: '0.74rem' }}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            <div style={{ display: 'inline-flex', gap: '0.4rem', alignItems: 'center' }}>
+              <button
+                type="button"
+                onClick={handleApplyFilter}
+                disabled={loading}
+                className="btn btn-primary"
+                style={{
+                  padding: '0.46rem 0.95rem',
+                  fontSize: '0.82rem',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  boxShadow: hasPendingFilterChanges ? '0 0 0 3px rgba(37, 99, 235, 0.25)' : 'none',
+                }}
+              >
+                <Check size={14} /> Terapkan
+              </button>
+              {(appliedFilter.mode === 'rentang' || appliedFilter.month !== 'Semua' || appliedFilter.year !== String(new Date().getFullYear())) && (
+                <button
+                  type="button"
+                  onClick={handleResetFilter}
+                  disabled={loading}
+                  className="btn btn-outline"
+                  style={{ padding: '0.46rem 0.7rem', fontSize: '0.8rem' }}
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div style={{ fontSize: '0.78rem', color: '#1e40af', background: '#eff6ff', border: '1px solid #bfdbfe', padding: '0.3rem 0.7rem', borderRadius: '999px', fontWeight: 600 }}>
+            Aktif: {activePeriodLabel}{hasPendingFilterChanges ? ' (klik Terapkan)' : ''}
+          </div>
         </div>
       </div>
 
@@ -426,7 +657,7 @@ export default function AdminLaporan() {
         <div className="admin-card" style={{ textAlign: 'center', padding: '3rem 2rem' }}>
           <AlertTriangle size={32} color="#f59e0b" style={{ margin: '0 auto 1rem' }} />
           <p style={{ color: 'var(--text-secondary)' }}>Data laporan belum dapat dimuat. Pastikan server backend sedang aktif.</p>
-          <button onClick={() => fetchReport(filterTahun)} className="btn btn-outline" style={{ marginTop: '1rem' }}>Coba Lagi</button>
+          <button onClick={() => fetchReport(currentFilterParams)} className="btn btn-outline" style={{ marginTop: '1rem' }}>Coba Lagi</button>
         </div>
       ) : (
         <>
@@ -455,10 +686,10 @@ export default function AdminLaporan() {
               <div className="admin-card" style={{ marginBottom: '1.5rem' }}>
                 <div className="admin-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span className="admin-card-title" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <TrendingUp size={16} /> Tren Interaksi Pembaca &amp; Pengunduh ({filterTahun})
+                    <TrendingUp size={16} /> Tren Interaksi Pembaca &amp; Pengunduh ({activePeriodLabel})
                   </span>
                   <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                    {filterBulan === 'Semua' ? '12 Bulan Kalender' : `Bulan ${filterBulan}`}
+                    {filterMode === 'rentang' ? activePeriodLabel : (filterBulan === 'Semua' ? '12 Bulan Kalender' : `Bulan ${filterBulan}`)}
                   </div>
                 </div>
                 <div style={{ padding: '1rem 1rem 0.5rem' }}>
@@ -566,7 +797,7 @@ export default function AdminLaporan() {
                   </span>
                   <button
                     onClick={() => {
-                      exportToExcel(`Top10_Buku_${filterTahun}`, [{
+                      exportToExcel(`Top10_Buku_${exportFileSuffix}`, [{
                         name: 'Top Buku',
                         data: report.katalogBuku.topBuku.map(b => ({
                           Peringkat: b.rank,
@@ -610,7 +841,7 @@ export default function AdminLaporan() {
                             <td><span className="badge badge-gray">{b.kategori}</span></td>
                             <td style={{ fontWeight: 700, color: '#2563eb' }}>{b.unduhan.toLocaleString('id-ID')}</td>
                             <td style={{ fontWeight: 700, color: '#0284c7' }}>{b.pembaca.toLocaleString('id-ID')}</td>
-                            <td>⭐ {b.ratingAvg ? b.ratingAvg.toFixed(1) : '5.0'}</td>
+                            <td>⭐ {b.ratingAvg > 0 ? b.ratingAvg.toFixed(1) : '-'}</td>
                             <td style={{ minWidth: 120 }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                                 <div style={{ flex: 1, background: '#e2e8f0', borderRadius: 4, height: 6, overflow: 'hidden' }}>
@@ -646,10 +877,10 @@ export default function AdminLaporan() {
                     </div>
                     <button
                       onClick={() => {
-                        exportToExcel(`Katalog_Buku_${filterTahun}`, [{
+                        exportToExcel(`Katalog_Buku_${exportFileSuffix}`, [{
                           name: 'Katalog Buku',
-                          data: filteredBukuList.map(b => ({
-                            No: b.no,
+                          data: filteredBukuList.map((b, idx) => ({
+                            No: idx + 1,
                             Judul: b.judul,
                             Penulis: b.penulis,
                             Kategori: b.kategori,
@@ -766,7 +997,7 @@ export default function AdminLaporan() {
                     <button
                       onClick={() => {
                         if (naskahSubTab === 'proyek') {
-                          exportToExcel(`Laporan_Proyek_Naskah_${filterTahun}`, [{
+                          exportToExcel(`Laporan_Proyek_Naskah_${exportFileSuffix}`, [{
                             name: 'Proyek Naskah',
                             data: filteredProyekList.map(p => ({
                               No: p.no,
@@ -783,7 +1014,7 @@ export default function AdminLaporan() {
                             }))
                           }]);
                         } else {
-                          exportToExcel(`Laporan_Pengajuan_Penulis_${filterTahun}`, [{
+                          exportToExcel(`Laporan_Pengajuan_Penulis_${exportFileSuffix}`, [{
                             name: 'Pengajuan Naskah',
                             data: filteredPengajuanList.map(m => ({
                               No: m.no,
@@ -938,7 +1169,7 @@ export default function AdminLaporan() {
                     </div>
                     <button
                       onClick={() => {
-                        exportToExcel(`Laporan_Pengguna_${filterTahun}`, [{
+                        exportToExcel(`Laporan_Pengguna_${exportFileSuffix}`, [{
                           name: 'Data Pengguna',
                           data: currentPenggunaList.map((u, i) => ({
                             No: i + 1,
@@ -1067,7 +1298,7 @@ export default function AdminLaporan() {
                     </div>
                     <button
                       onClick={() => {
-                        exportToExcel(`Laporan_Kegiatan_${filterTahun}`, [{
+                        exportToExcel(`Laporan_Kegiatan_${exportFileSuffix}`, [{
                           name: 'Kegiatan Acara',
                           data: filteredKegiatan.map(k => ({
                             No: k.no,
